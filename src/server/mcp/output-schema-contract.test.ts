@@ -2,6 +2,7 @@ import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { describe, expect, it, vi } from "vitest";
 import { createWorkersOAuthMcpProps } from "./context";
 import { createOpenSeoMcpServer } from "./server";
+import { handleHetznerOpenSeoMcpRequest } from "./transport";
 
 vi.mock("cloudflare:workers", () => ({
   env: {},
@@ -13,6 +14,15 @@ vi.mock("cloudflare:workers", () => ({
 
 vi.mock("virtual:openseo-mcp-widget", () => ({
   default: "<html><head></head><body></body></html>",
+}));
+
+vi.mock("@/middleware/ensure-user/everyApp", () => ({
+  resolveEveryAppUserContext: async () => ({
+    userId: "user_test",
+    userEmail: "test@example.com",
+    organizationId: "org_test",
+    role: "member",
+  }),
 }));
 
 // Walk schema keywords, not arbitrary JSON: examples/defaults and property
@@ -212,6 +222,112 @@ describe("Hetzner Gateway tool catalog", () => {
     } finally {
       await Promise.all([standalone.close(), write.close(), read.close()]);
     }
+  });
+
+  it("only publishes widget resource metadata for MCP Apps clients", async () => {
+    const plain = await connect(true);
+    const widget = await connect(true, true);
+    try {
+      const byName = (
+        tools: Awaited<ReturnType<Client["listTools"]>>["tools"],
+      ) =>
+        tools.find(
+          ({ name }) => name === "openseo_show_search_console_performance",
+        );
+      expect(byName((await plain.client.listTools()).tools)).toBeUndefined();
+      expect(
+        byName((await widget.client.listTools()).tools)?._meta,
+      ).toMatchObject({
+        ui: { resourceUri: "ui://openseo/research-v1.html" },
+      });
+    } finally {
+      await Promise.all([plain.close(), widget.close()]);
+    }
+  });
+
+  it("only exposes resultId in the widget-capable source schema", async () => {
+    const plain = await connect(true);
+    const widget = await connect(true, true);
+    try {
+      const source = (
+        tools: Awaited<ReturnType<Client["listTools"]>>["tools"],
+      ) =>
+        tools.find(
+          ({ name }) => name === "openseo_get_search_console_performance",
+        )?.outputSchema?.properties;
+      expect(source((await plain.client.listTools()).tools)).not.toHaveProperty(
+        "resultId",
+      );
+      expect(source((await widget.client.listTools()).tools)).toHaveProperty(
+        "resultId",
+      );
+    } finally {
+      await Promise.all([plain.close(), widget.close()]);
+    }
+  });
+
+  it("does not grant credit-spending SERP calls to read-only widget clients", async () => {
+    const read = await connect(true, true);
+    try {
+      const { tools } = await read.client.listTools();
+      expect(
+        tools.some(({ name }) => name === "openseo_get_serp_results"),
+      ).toBe(false);
+    } finally {
+      await read.close();
+    }
+  });
+
+  it("returns JSON for the signed gateway's internal widget resource request", async () => {
+    const uri = "ui://openseo/research-v1.html";
+    const mimeType = "text/html;profile=mcp-app";
+    const response = await handleHetznerOpenSeoMcpRequest(
+      new Request("https://open-seo.test/mcp", {
+        method: "POST",
+        headers: {
+          accept: "application/json, text/event-stream",
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "resources/read",
+          params: {
+            uri,
+            _meta: {
+              "io.modelcontextprotocol/clientCapabilities": {
+                extensions: {
+                  "io.modelcontextprotocol/ui": { mimeTypes: [mimeType] },
+                },
+              },
+            },
+          },
+        }),
+      }),
+      {
+        id: "user_test",
+        email: "test@example.com",
+        orgId: "ard",
+        orgRole: "member",
+        channel: "api",
+        actor: { sub: "oauth:fixture" },
+        scopes: ["mcp", "mcp:read"],
+        jti: "fixture",
+      },
+      {},
+      { waitUntil() {}, passThroughOnException() {}, props: {} },
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("application/json");
+    expect(await response.json()).toMatchObject({
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        contents: [
+          { uri, mimeType, text: expect.stringContaining("read-only") },
+        ],
+      },
+    });
   });
 
   it("serves a mode-specific MCP widget document without changing standalone", async () => {
