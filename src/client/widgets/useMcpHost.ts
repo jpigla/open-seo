@@ -11,6 +11,16 @@ import type { WidgetHost } from "./host";
 
 type ToolResult = Awaited<ReturnType<App["callServerTool"]>>;
 
+function gatewayMode() {
+  return document.querySelector<HTMLMetaElement>(
+    'meta[name="openseo-gateway-tools"]',
+  )?.content;
+}
+
+function serverToolName(name: string) {
+  return gatewayMode() ? `openseo_${name}` : name;
+}
+
 function resultText(result: ToolResult): string {
   return (result.content ?? [])
     .flatMap((item) => (item.type === "text" ? [item.text] : []))
@@ -85,7 +95,7 @@ export function useMcpHost(): WidgetHost {
     action.mutate(
       async (host) => {
         const result = await host.callServerTool({
-          name: context.tool,
+          name: serverToolName(context.tool),
           arguments: context.arguments,
         });
         const next = readSnapshot(result, context);
@@ -135,7 +145,7 @@ export function useMcpHost(): WidgetHost {
   ) =>
     action.mutate(async (host) => {
       const result = await host.callServerTool({
-        name: "save_keywords",
+        name: serverToolName("save_keywords"),
         arguments: { projectId, keywords },
       });
       if (result.isError)
@@ -157,6 +167,10 @@ export function useMcpHost(): WidgetHost {
     notice,
     error: action.error?.message ?? hostError ?? error?.message,
     isConnected,
-    conversation: { clientName, ask, saveKeywords },
+    conversation: {
+      clientName,
+      ask,
+      saveKeywords: gatewayMode() === "read-only" ? undefined : saveKeywords,
+    },
   };
 }

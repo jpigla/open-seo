@@ -85,6 +85,7 @@ async function handleLegacyJsonRequest(
   request: Request,
   props: McpProps,
   supportsApps: boolean,
+  gateway?: { readOnly: boolean },
 ) {
   if (request.method !== "POST") {
     return withMcpCors(
@@ -107,7 +108,7 @@ async function handleLegacyJsonRequest(
   // before the request completes. JSON mode silently drops server-to-client
   // requests (sampling/elicitation) and would hang the buffered response —
   // no OpenSEO tool issues them.
-  const server = createOpenSeoMcpServer(props, supportsApps);
+  const server = createOpenSeoMcpServer(props, supportsApps, gateway);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -134,9 +135,10 @@ function createRequestHandler(
   props: McpProps,
   supportsApps: boolean,
   allowedOriginHostnames?: string[],
+  gateway?: { readOnly: boolean },
 ) {
   const modernHandler = createMcpHandler(
-    () => createOpenSeoMcpServer(props, supportsApps),
+    () => createOpenSeoMcpServer(props, supportsApps, gateway),
     {
       route: MCP_ROUTE,
       allowedOriginHostnames,
@@ -162,7 +164,10 @@ function createRequestHandler(
     }
 
     const rejection = validateLegacyRequest(request, allowedOriginHostnames);
-    return rejection ?? handleLegacyJsonRequest(request, props, supportsApps);
+    return (
+      rejection ??
+      handleLegacyJsonRequest(request, props, supportsApps, gateway)
+    );
   };
 }
 
@@ -313,9 +318,12 @@ export async function handleHetznerOpenSeoMcpRequest(
     scopes: user.scopes,
     userAgent: request.headers.get("user-agent") ?? undefined,
   });
-  return createRequestHandler(props, await supportsMcpApps(request))(
-    request,
-    env,
-    ctx,
-  );
+  return createRequestHandler(
+    props,
+    await supportsMcpApps(request),
+    undefined,
+    {
+      readOnly: user.scopes.includes("mcp:read"),
+    },
+  )(request, env, ctx);
 }

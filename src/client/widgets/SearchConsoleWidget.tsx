@@ -150,7 +150,7 @@ export function SearchConsoleWidget({
     );
   };
   const save = () =>
-    conversation?.saveKeywords(input.projectId, keywords, () => {
+    conversation?.saveKeywords?.(input.projectId, keywords, () => {
       setSaved(true);
       setSelected(new Set());
       setConfirmSave(false);
@@ -292,22 +292,24 @@ export function SearchConsoleWidget({
           >
             Clear
           </Button>
-          <Button
-            variant="outline"
-            disabled={busy || keywords.length > 100}
-            onClick={() => setConfirmSave(true)}
-          >
-            <FloppyDiskIcon />
-            Save keywords
-          </Button>
-          {keywords.length > 100 && (
+          {conversation?.saveKeywords && (
+            <Button
+              variant="outline"
+              disabled={busy || keywords.length > 100}
+              onClick={() => setConfirmSave(true)}
+            >
+              <FloppyDiskIcon />
+              Save keywords
+            </Button>
+          )}
+          {conversation?.saveKeywords && keywords.length > 100 && (
             <p className="w-full text-xs text-muted-foreground">
               Select at most 100 unique queries to save at once.
             </p>
           )}
         </div>
       )}
-      {confirmSave && selection.length > 0 && (
+      {conversation?.saveKeywords && confirmSave && selection.length > 0 && (
         <div className="space-y-3 rounded-xl border border-border bg-card p-4">
           <p className="text-sm">
             Save these queries to this project’s keywords? No tags or rank

@@ -236,6 +236,7 @@ function registerOpenSeoTool<Input extends ToolSchema>(
   tool: OpenSeoToolDefinition<Input>,
   authProps: McpProps,
   supportsApps: boolean,
+  prefix: string,
 ) {
   const widgetSource = widgetToolName.safeParse(tool.name);
   const schemas = toolSchemas(tool, !supportsApps && widgetSource.success);
@@ -245,7 +246,7 @@ function registerOpenSeoTool<Input extends ToolSchema>(
     tool.handler,
   );
   server.registerTool(
-    tool.name,
+    prefix + tool.name,
     {
       ...tool.config,
       // Wrapped per request, outside the isolate-wide cache: a rejection is
@@ -270,6 +271,7 @@ function registerOpenSeoTool<Input extends ToolSchema>(
         args,
         result,
         toolContext.auth,
+        prefix,
       );
     },
   );
@@ -392,6 +394,7 @@ export function registerOpenSeoTools(
 export function createOpenSeoMcpServer(
   authProps: McpProps,
   supportsApps = false,
+  gateway: { readOnly: boolean } | undefined = undefined,
 ) {
   const server = new McpServer(
     {
@@ -429,12 +432,18 @@ export function createOpenSeoMcpServer(
     },
   );
 
+  const prefix = gateway ? "openseo_" : "";
   const register = <Input extends ToolSchema>(
     tool: OpenSeoToolDefinition<Input>,
-  ) => registerOpenSeoTool(server, tool, authProps, supportsApps);
+  ) => {
+    // Match the native Every App catalog: an unannotated tool is writable.
+    if (gateway?.readOnly && tool.config.annotations?.readOnlyHint !== true)
+      return;
+    registerOpenSeoTool(server, tool, authProps, supportsApps, prefix);
+  };
 
   if (supportsApps) {
-    registerWidgetResource(server);
+    registerWidgetResource(server, gateway);
     register(showSerpResultsTool);
     register(showSearchConsolePerformanceTool);
   }

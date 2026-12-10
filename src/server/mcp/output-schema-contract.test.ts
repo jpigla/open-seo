@@ -11,6 +11,10 @@ vi.mock("cloudflare:workers", () => ({
   },
 }));
 
+vi.mock("virtual:openseo-mcp-widget", () => ({
+  default: "<html><head></head><body></body></html>",
+}));
+
 // Walk schema keywords, not arbitrary JSON: examples/defaults and property
 // names can contain the same words without imposing a schema constraint.
 function closedOutputPaths(schema: unknown, path: string): string[] {
@@ -136,5 +140,94 @@ describe("published MCP output schemas", () => {
         "tool",
       ),
     ).toEqual(["tool.properties.rows.items[0].anyOf[0].additionalProperties"]);
+  });
+});
+
+describe("Hetzner Gateway tool catalog", () => {
+  async function connect(readOnly?: boolean, widgets = false) {
+    const server = createOpenSeoMcpServer(
+      createWorkersOAuthMcpProps({
+        userId: "user_test",
+        userEmail: "test@example.com",
+        organizationId: "org_test",
+        baseUrl: "https://open-seo.test",
+        clientId: "client_test",
+        scopes: readOnly ? ["mcp", "mcp:read"] : ["mcp"],
+      }),
+      widgets,
+      readOnly === undefined ? undefined : { readOnly },
+    );
+    const client = new Client({ name: "hetzner-catalog-test", version: "1" });
+    const [clientTransport, serverTransport] =
+      InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    return {
+      client,
+      async close() {
+        await client.close();
+        await server.close();
+      },
+    };
+  }
+
+  it("uses the native Every App namespace without changing the standalone catalog", async () => {
+    const standalone = await connect(),
+      write = await connect(false),
+      read = await connect(true);
+    try {
+      const tools = (await standalone.client.listTools()).tools;
+      const writes = (await write.client.listTools()).tools.map(
+        (tool) => tool.name,
+      );
+      const reads = (await read.client.listTools()).tools.map(
+        (tool) => tool.name,
+      );
+      expect(writes).toEqual(tools.map((tool) => `openseo_${tool.name}`));
+      expect(reads).toEqual(
+        tools
+          .filter((tool) => tool.annotations?.readOnlyHint === true)
+          .map((tool) => `openseo_${tool.name}`),
+      );
+      expect(reads).toContain("openseo_list_projects");
+      expect(reads).not.toContain("openseo_create_project");
+      expect(writes).toContain("openseo_create_project");
+      await expect(
+        read.client.callTool({
+          name: "openseo_create_project",
+          arguments: { name: "must-not-run" },
+        }),
+      ).rejects.toThrow(/not found/i);
+    } finally {
+      await Promise.all([standalone.close(), write.close(), read.close()]);
+    }
+  });
+
+  it("serves a mode-specific MCP widget document without changing standalone", async () => {
+    const standalone = await connect(undefined, true);
+    const write = await connect(false, true);
+    const read = await connect(true, true);
+    const html = async (client: Client) => {
+      const { resources } = await client.listResources();
+      const { contents } = await client.readResource({ uri: resources[0].uri });
+      return contents[0];
+    };
+    try {
+      expect(await html(standalone.client)).toMatchObject({
+        text: "<html><head></head><body></body></html>",
+      });
+      expect(await html(write.client)).toMatchObject({
+        text: expect.stringContaining(
+          'name="openseo-gateway-tools" content="read-write"',
+        ),
+      });
+      expect(await html(read.client)).toMatchObject({
+        text: expect.stringContaining(
+          'name="openseo-gateway-tools" content="read-only"',
+        ),
+      });
+    } finally {
+      await Promise.all([standalone.close(), write.close(), read.close()]);
+    }
   });
 });

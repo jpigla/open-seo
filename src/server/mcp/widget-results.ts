@@ -47,6 +47,7 @@ export async function rememberWidgetResult(
   args: unknown,
   result: CallToolResult,
   auth: ResultAuth,
+  prefix = "",
 ): Promise<CallToolResult> {
   if (result.isError || !result.structuredContent) return result;
   const input = z.object({ projectId: z.string() }).passthrough().parse(args);
@@ -75,7 +76,7 @@ export async function rememberWidgetResult(
       ...result.content,
       {
         type: "text",
-        text: `resultId: ${resultId} (optional: pass it to ${SHOW_TOOL[tool]} for an interactive view; valid for one hour)`,
+        text: `resultId: ${resultId} (optional: pass it to ${prefix}${SHOW_TOOL[tool]} for an interactive view; valid for one hour)`,
       },
     ],
     structuredContent: data,
@@ -92,7 +93,7 @@ export async function displayWidgetResult(
   if (!snapshot.success) {
     throw new AppError(
       "NOT_FOUND",
-      `This saved result is unavailable or expired. Run ${tool} for this project again, then show its new resultId. Displaying results never runs research automatically.`,
+      `This saved result is unavailable or expired. Run the matching research tool for this project again, then show its new resultId. Displaying results never runs research automatically.`,
     );
   }
   const result = mcpResponse({
