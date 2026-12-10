@@ -3,13 +3,15 @@ import { handleReportSocialImage } from "@/routes/s/$token/og[.]png";
 
 const mocks = vi.hoisted(() => ({
   sharesEnabled: vi.fn(),
+  hetzner: vi.fn(),
   getSharedReportByToken: vi.fn(),
   renderReportSocialImage: vi.fn(),
 }));
 
 vi.mock("@/server/features/reports/shareAccess", () => ({
-  sharesEnabled: mocks.sharesEnabled,
-  SHARE_TOKEN_PATTERN: /^[A-Za-z0-9_-]{32}$/,
+  validPublicationToken: async (_kind: string, token: string) =>
+    /^[A-Za-z0-9_-]{32}$/.test(token) && Boolean(await mocks.sharesEnabled()),
+  hetznerPublicReportsEnabled: mocks.hetzner,
 }));
 vi.mock("@/server/features/reports/repositories/ReportRepository", () => ({
   ReportRepository: { getSharedReportByToken: mocks.getSharedReportByToken },
@@ -22,6 +24,7 @@ const TOKEN = "a".repeat(32);
 
 beforeEach(() => {
   mocks.sharesEnabled.mockResolvedValue(true);
+  mocks.hetzner.mockResolvedValue(false);
   mocks.getSharedReportByToken.mockResolvedValue({
     title: "Acme SEO audit",
     projectDomain: "acme.com",
@@ -57,6 +60,23 @@ describe("report social image access", () => {
       error,
     );
     expect(await (await handleReportSocialImage(TOKEN)).text()).toBe("image");
+  });
+
+  it("uses a same-origin fallback on Hetzner", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      mocks.hetzner.mockResolvedValue(true);
+      mocks.renderReportSocialImage.mockRejectedValueOnce(
+        new Error("No renderer"),
+      );
+      const response = await handleReportSocialImage(TOKEN);
+      expect(response.status).toBe(302);
+      expect(response.headers.get("location")).toBe(
+        "/android-chrome-512x512.png",
+      );
+    } finally {
+      log.mockRestore();
+    }
   });
 
   it("does not hide report lookup failures behind the fallback", async () => {

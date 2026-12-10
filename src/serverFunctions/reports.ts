@@ -1,3 +1,7 @@
+import {
+  sharesEnabled,
+  validPublicationToken,
+} from "@/server/features/reports/shareAccess";
 import { createServerFn } from "@tanstack/react-start";
 import { omit } from "remeda";
 import { z } from "zod";
@@ -93,7 +97,15 @@ export const getReport = createServerFn({ method: "POST" })
       data.reportId,
     );
     const [withNames] = await withDisplayNames([report], context.projectId);
-    return withNames;
+    const canShare = await sharesEnabled();
+    const shared =
+      report.shareToken &&
+      (await validPublicationToken("report", report.shareToken));
+    return {
+      ...withNames,
+      canShare,
+      ...(shared ? {} : { shareToken: null, sharedAt: null }),
+    };
   });
 
 /**

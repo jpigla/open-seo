@@ -1,10 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { formatRelativeTime } from "@/client/lib/relative-time";
 import { ReportRepository } from "@/server/features/reports/repositories/ReportRepository";
-import {
-  SHARE_TOKEN_PATTERN,
-  sharesEnabled,
-} from "@/server/features/reports/shareAccess";
+import { validPublicationToken } from "@/server/features/reports/shareAccess";
 import { REPORT_IFRAME_SANDBOX } from "@/shared/report-sandbox";
 import { sharePath } from "@/shared/report-share";
 import { domainField } from "@/types/schemas/domain";
@@ -168,8 +165,7 @@ export async function renderSharePage(
   request: Request,
   nonce: string,
 ): Promise<Response> {
-  if (!(await sharesEnabled())) return missing();
-  if (!SHARE_TOKEN_PATTERN.test(token)) return missing();
+  if (!(await validPublicationToken("report", token))) return missing();
 
   const report = await ReportRepository.getSharedReportByToken(token);
   if (!report) return missing();

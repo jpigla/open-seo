@@ -231,6 +231,7 @@ async function setShareToken(
   // The service mints both halves, so the token it hands back to the caller
   // and the stamp stored with it come from one clock.
   share: { shareToken: string; sharedAt: string } | null,
+  expectedPrevious?: string,
 ): Promise<boolean> {
   const updated = await db
     .update(reports)
@@ -244,7 +245,11 @@ async function setShareToken(
         eq(reports.projectId, projectId),
         // Concurrent publishers must keep the first token. Revocation clears
         // whichever token is current when the update runs.
-        share ? isNull(reports.shareToken) : undefined,
+        share
+          ? expectedPrevious
+            ? eq(reports.shareToken, expectedPrevious)
+            : isNull(reports.shareToken)
+          : undefined,
       ),
     )
     .returning({ id: reports.id });

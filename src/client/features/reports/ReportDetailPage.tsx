@@ -37,7 +37,6 @@ import {
 } from "@/client/lib/error-messages";
 import { captureClientEvent } from "@/client/lib/posthog";
 import { formatRelativeTime } from "@/client/lib/relative-time";
-import { usesBetterAuthClient } from "@/lib/auth-mode";
 import { getReport, type ReportListItem } from "@/serverFunctions/reports";
 import { DeleteReportDialog, ShareReportDialog } from "./dialogs";
 import { fullDate, reportKind } from "./format";
@@ -67,10 +66,6 @@ export function ReportDetailPage({
   full: boolean;
   onFullChange: (full: boolean) => void;
 }) {
-  // Share links need Better Auth accounts (see shareAccess.ts), so an Access
-  // or no-auth self-hosted deployment keeps Export as its primary action
-  // rather than a button the server refuses.
-  const canShare = usesBetterAuthClient();
   const navigate = useNavigate();
   const [showDelete, setShowDelete] = useState(false);
   const [showShare, setShowShare] = useState(false);
@@ -97,6 +92,7 @@ export function ReportDetailPage({
 
   // One open event per report, once its metadata (and so its skill) is known.
   const loadedReport = reportQuery.data;
+  const canShare = loadedReport?.canShare === true;
   useEffect(() => {
     if (!loadedReport || openedRef.current === loadedReport.id) return;
     openedRef.current = loadedReport.id;

@@ -176,3 +176,21 @@ Die Tests prüfen den Aufrufvertrag mit Kommando-Doubles. Sie starten keine
 Container. Die echte Podman-Inbetriebnahme, cgroup-Grenzen, Anmeldungen,
 Provider, Last und Wiederherstellung sind Abnahmeprüfungen, keine Ergebnisse
 dieser Tests.
+
+## Öffentliche Freigaben und Restore
+
+Öffentliche Reports und Embeds sind im Hetzner-EveryApp-Profil optional.
+Aktiviere `OPENSEO_PUBLIC_REPORTS=1` nur in beiden Diensten gemeinsam und
+setze in der App-Env eine mit `openssl rand -hex 16` erzeugte
+`OPENSEO_PUBLIC_REPORT_GENERATION`. Der Worker leitet daraus und aus dem
+vorhandenen Operator-Secret seinen Freigabeschlüssel ab. Der Salt ist
+kein Ersatz für das Secret. Das öffentliche App-Routing muss die
+Token-Pfade von Zugriffslogs ausschließen.
+
+Bei einem Restore die öffentliche Freigabe in App und Gateway abschalten.
+Vor der Wiederfreigabe eine **neue** Generation setzen. Die neue Generation
+entwertet Report- und Embed-Links sowie Map-Grants aus alten Backups, ohne
+die gespeicherten Berichte zu löschen. Gewollte Links nach Sichtung
+deaktivieren und neu freigeben. Die Prüfschritte in der
+[Funktionsmatrix](FEATURE-PARITY.md) decken die alten Links und den Zugriff
+auf bewusst neu freigegebene Daten ab.

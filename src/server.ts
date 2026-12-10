@@ -176,7 +176,13 @@ async function handleEveryAppRequest(
 ): Promise<Response> {
   if (new URL(request.url).pathname.startsWith("/__everyapp/")) {
     const { everyAppTools } = await import("@/server/everyapp/tools");
-    return everyAppTools.fetch(request, env, ctx);
+    return everyAppTools.fetch(
+      "OPENSEO_HETZNER_GATEWAY" in env
+        ? requestWithPublicOrigin(request)
+        : request,
+      env,
+      ctx,
+    );
   }
   // everyApp() also drops any Set-Cookie on the way out.
   return everyApp<Env>(async (verified, _env, _ctx, user) => {

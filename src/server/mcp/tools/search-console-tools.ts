@@ -374,7 +374,11 @@ export const getSearchConsolePerformanceTool = {
       // Google can't filter by position or impressions and sorts by clicks, so
       // with a metric filter we fetch its largest page (where the low-click
       // matches live) and filter here; fetched == returned otherwise.
-      const fetchLimit = metricFilter ? GSC_API_MAX_ROW_LIMIT : requestedLimit;
+      const fetchLimit = metricFilter
+        ? context.auth.publicEmbed
+          ? 500
+          : GSC_API_MAX_ROW_LIMIT
+        : requestedLimit;
       const result = await GscService.getPerformance({
         projectId: args.projectId,
         dimensions: args.dimensions,
@@ -400,11 +404,13 @@ export const getSearchConsolePerformanceTool = {
       // metric filter dropped rows before it).
       const lastReturned = kept[rows.length - 1];
       const truncated = kept.length > rows.length;
-      const hasMore = truncated || fetched.length >= fetchLimit;
       const nextStartRow =
         truncated && lastReturned
           ? startRow + fetched.indexOf(lastReturned) + 1
           : startRow + fetched.length;
+      const hasMore =
+        (truncated || fetched.length >= fetchLimit) &&
+        (!context.auth.publicEmbed || nextStartRow <= 1000);
 
       const filterText = metricFilter
         ? ` · filtered ${fetched.length} rows → ${kept.length}`

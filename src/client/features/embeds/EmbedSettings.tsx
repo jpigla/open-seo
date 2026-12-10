@@ -7,7 +7,6 @@ import {
   Row,
   Section,
 } from "@/client/features/settings/optic/layout";
-import { usesBetterAuthClient } from "@/lib/auth-mode";
 import { hasOrgPermission } from "@/lib/org-permissions";
 import { getEmbedLink, setEmbedLink } from "@/serverFunctions/embeds";
 import { EmbedWidget, embedPath } from "@/shared/embeds";
@@ -37,7 +36,6 @@ const VIEWS: { value: string; label: string; widget?: EmbedWidget }[] = [
 export function EmbedSettings({ projectId }: { projectId: string }) {
   const org = useQuery(organizationContextQueryOptions());
   if (
-    !usesBetterAuthClient() ||
     !org.data ||
     !hasOrgPermission(org.data.role, { integration: ["manage"] })
   )
@@ -59,6 +57,7 @@ function EmbedSettingsCard({ projectId }: { projectId: string }) {
       setEmbedLink({ data: { projectId, enabled } }),
     onSuccess: (link) => queryClient.setQueryData(queryKey, link),
   });
+  if (linkQuery.data?.available === false) return null;
   const token = linkQuery.data?.token;
   const widget = VIEWS.find((item) => item.value === view)?.widget;
   const url = token

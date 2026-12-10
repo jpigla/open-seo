@@ -103,6 +103,24 @@ if (authMode === "everyapp") {
     throw new Error("Invalid EveryApp provider token");
   delete config.vars.BETTER_AUTH_SECRET;
   delete config.vars.OPENSEO_OPERATOR_SECRET;
+  const publicationGeneration =
+    process.env.OPENSEO_PUBLIC_REPORT_GENERATION ?? "";
+  if (
+    process.env.OPENSEO_PUBLIC_REPORTS === "1" &&
+    !/^[0-9a-f]{32}$/.test(publicationGeneration)
+  ) {
+    throw new Error(
+      "OPENSEO_PUBLIC_REPORT_GENERATION must be a 32-character hex value",
+    );
+  }
+  if (publicationGeneration) {
+    config.vars.OPENSEO_PUBLIC_REPORT_KEY = createHmac(
+      "sha256",
+      secrets.OPENSEO_OPERATOR_SECRET,
+    )
+      .update("openseo/publications/v1:" + publicationGeneration)
+      .digest("hex");
+  }
   Object.assign(config.vars, {
     GATEWAY_URL: origin.origin,
     OPENSEO_HETZNER_GATEWAY: origin.origin,
@@ -116,11 +134,15 @@ if (authMode === "everyapp") {
       "sha256",
       secrets.OPENSEO_OPERATOR_SECRET,
     )
-      .update("openseo/hetzner/report-maps/v1")
+      .update("openseo/hetzner/report-maps/v1:" + publicationGeneration)
       .digest("hex"),
   });
   // These are app preferences, not provider credentials.
-  for (const key of ["OPENROUTER_MODEL", "CRAWLER_ACCESS_SECRET"])
+  for (const key of [
+    "OPENROUTER_MODEL",
+    "CRAWLER_ACCESS_SECRET",
+    "OPENSEO_PUBLIC_REPORTS",
+  ])
     if (process.env[key]) config.vars[key] = process.env[key];
 } else {
   for (const key of allowed)

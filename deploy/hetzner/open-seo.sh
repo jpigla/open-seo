@@ -129,7 +129,7 @@ podman run -d --name "$pod-runtime" "${common[@]}" "${s3[@]}" ${runtime_flags[@]
   --env RUST_LOG=warn,cell_console=info \
   -v "$state/runtime:/data:U" -v "$state/config:/config:ro,U" "$app" >/dev/null
 
-optional_settings=(OPENROUTER_MODEL CRAWLER_ACCESS_SECRET)
+optional_settings=(OPENROUTER_MODEL CRAWLER_ACCESS_SECRET OPENSEO_PUBLIC_REPORTS OPENSEO_PUBLIC_REPORT_GENERATION)
 if [[ "$mode" == password ]]; then
   optional_settings+=(DATAFORSEO_API_KEY TREG_API_TOKEN CONTEXT_API_KEY OPENROUTER_API_KEY
     OPENROUTER_BASE_URL GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_MAPS_API_KEY)

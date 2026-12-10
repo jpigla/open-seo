@@ -1,10 +1,7 @@
 import { waitUntil } from "cloudflare:workers";
 import { createFileRoute } from "@tanstack/react-router";
 import { ReportRepository } from "@/server/features/reports/repositories/ReportRepository";
-import {
-  SHARE_TOKEN_PATTERN,
-  sharesEnabled,
-} from "@/server/features/reports/shareAccess";
+import { validPublicationToken } from "@/server/features/reports/shareAccess";
 import { captureServerEvent } from "@/server/lib/posthog";
 import { createReportMapGrants } from "@/server/features/reports/reportMapGrant";
 import { reportDocumentResponse, textResponse } from "@/shared/report-sandbox";
@@ -59,9 +56,8 @@ async function handleSharedReportRequest(
 ): Promise<Response> {
   const notShared = () => textResponse(NOT_SHARED_BODY, 404);
 
-  if (!(await sharesEnabled())) return notShared();
   // Shape first, so a scanner walking /s/<anything>/raw costs no query.
-  if (!SHARE_TOKEN_PATTERN.test(token)) return notShared();
+  if (!(await validPublicationToken("report", token))) return notShared();
 
   // The query string is part of the cache key, so `?cachebust=<random>` would
   // otherwise turn every request back into an origin hit. Bounce to the bare
