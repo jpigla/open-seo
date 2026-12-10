@@ -66,12 +66,11 @@ Rechteentzug eines einzelnen Mitglieds.
    muss Nginx auf `/api/health` HTTP 401 liefern, der private DB-Probe
    `/_openseo/ready` ist nur innerhalb des Pods erreichbar.
 
-Google Search Console/GA4 mit personenbezogenen OAuth-Verbindungen,
-Google-Maps-Kacheln im Local-SEO-Modul, Gateway-MCP
-und der Cloudflare-Transferpfad sind **nicht** Teil des Hetzner-Profils. Der
-Hetzner-Gateway portiert diese optionalen Verträge nicht. OpenSEO fällt nicht
-auf ungeprüfte Benutzer-Header, lokale Google-Keys oder einen externen
-Google-Tokenpuffer zurück.
+GSC und GA4 nutzen eine gemeinsame Google-Verbindung pro Portalmitglied.
+Maps nutzt den separaten Map-Tiles-Key des Gateways. MCP-Agents erhalten ein
+persönliches, widerrufbares Token aus EveryApp. Die Migration aus einer
+kompatiblen OpenSEO-Instanz lässt sich zeitweise freigeben. Funktionsmatrix
+und Abnahme stehen in [FEATURE-PARITY.md](FEATURE-PARITY.md).
 
 Quellen: [Standalone](../standalone/compose.yaml),
 [EveryApp-Integration](../../docs/maintainers/every-app.md),

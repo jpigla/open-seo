@@ -187,6 +187,24 @@ async function handleEveryAppRequest(
         await import("@/server/features/every-app-transfer/EveryAppTransferReceiver");
       return EveryAppTransferReceiver.handleTransferRequest(verified);
     }
+    if ("OPENSEO_HETZNER_GATEWAY" in env) {
+      const isMcp = new URL(verified.url).pathname === MCP_ROUTE;
+      if (isMcp) {
+        if (!user || user.channel !== "api")
+          return new Response(null, { status: 403 });
+        const { handleHetznerOpenSeoMcpRequest } =
+          await import("@/server/mcp/transport");
+        return serveEveryAppRequest(verified, user, () =>
+          handleHetznerOpenSeoMcpRequest(
+            requestWithPublicOrigin(verified),
+            user,
+            env,
+            ctx,
+          ),
+        );
+      }
+      if (user?.channel === "api") return new Response(null, { status: 403 });
+    }
     return serveEveryAppRequest(verified, user, () =>
       handleAppRequest(verified, env, ctx),
     );

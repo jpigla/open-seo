@@ -1,4 +1,4 @@
-import { createPublicKey, randomBytes } from "node:crypto";
+import { createHmac, createPublicKey, randomBytes } from "node:crypto";
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 
 const root = "/config";
@@ -112,6 +112,12 @@ if (authMode === "everyapp") {
     EVERYAPP_AUDIENCE: "every-ard-openseo",
     EVERY_APP_ORG_ID: "ard",
     EVERYAPP_APP_ID: "openseo",
+    OPENSEO_REPORT_MAP_GRANT_KEY: createHmac(
+      "sha256",
+      secrets.OPENSEO_OPERATOR_SECRET,
+    )
+      .update("openseo/hetzner/report-maps/v1")
+      .digest("hex"),
   });
   // These are app preferences, not provider credentials.
   for (const key of ["OPENROUTER_MODEL", "CRAWLER_ACCESS_SECRET"])

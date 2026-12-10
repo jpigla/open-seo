@@ -267,14 +267,6 @@ const EVERY_APP_SKILLS_COMMAND = "npx skills add every-app/open-seo";
  */
 function EveryAppAgentSetup() {
   const { data: account } = useQuery(everyAppAccountQueryOptions());
-  if (account?.mcpAvailable === false) {
-    return (
-      <Section
-        title="Connect your agent to Every App"
-        description="This Every App gateway does not expose an MCP connector."
-      />
-    );
-  }
   const gatewayUrl = account?.gatewayUrl;
   return (
     <>
@@ -282,6 +274,13 @@ function EveryAppAgentSetup() {
         title="Connect your agent to Every App"
         description="Every App has one address for your agent, and it covers OpenSEO and your other apps. Connect it once."
       >
+        {account?.mcpTokenUrl ? (
+          <Row label="Access token">
+            <a href={account.mcpTokenUrl}>
+              Manage your OpenSEO MCP token in Every App
+            </a>
+          </Row>
+        ) : null}
         {gatewayUrl ? (
           <Row label="MCP server URL">
             <div className="o-ws-url">

@@ -69,3 +69,40 @@ export function withHetznerGateway(env: object): object {
     },
   });
 }
+
+/** The Hetzner gateway's first-party Map Tiles integration. Unlike the cloud
+ * SDK catalog, this gateway provisions Maps with its own API-key policy. */
+export function fetchHetznerMaps(
+  env: object,
+  path: string,
+  init: RequestInit,
+  caller: Request | null,
+) {
+  const binding: unknown = Reflect.get(
+    withHetznerGateway(env),
+    "EVERY_APP_GATEWAY",
+  );
+  if (
+    !binding ||
+    typeof binding !== "object" ||
+    !("fetch" in binding) ||
+    typeof binding.fetch !== "function"
+  ) {
+    throw new ConfigurationError("Hetzner Maps needs the gateway transport");
+  }
+  const target = new URL(BINDING_ORIGIN);
+  const tile = new URL(path, "https://tile.googleapis.com");
+  if (tile.origin !== "https://tile.googleapis.com")
+    throw new ConfigurationError("Invalid Maps origin");
+  target.pathname =
+    "/api/integrations/google-maps/tile.googleapis.com" + tile.pathname;
+  target.search = tile.search;
+  const headers = new Headers(init.headers);
+  const identity = caller?.headers.get("x-everyapp-identity");
+  if (identity) headers.set("x-everyapp-identity", identity);
+  return binding.fetch(target, {
+    ...init,
+    headers,
+    signal: AbortSignal.timeout(10_000),
+  }) as Promise<Response>;
+}

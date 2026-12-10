@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createGatewayFetch, integrationFetch } from "@every-app/sdk/server";
-import { withHetznerGateway } from "./hetzner-gateway";
+import { fetchHetznerMaps, withHetznerGateway } from "./hetzner-gateway";
 
 const token = "a".repeat(64);
 const env = {
@@ -80,6 +80,35 @@ describe("Hetzner provider transport", () => {
     );
     expect(outgoing.headers.has("x-everyapp-identity")).toBe(false);
     expect(outgoing.headers.has("x-everyapp-user")).toBe(false);
+  });
+
+  it("uses the gateway for protected map tiles without an app-local Maps key", async () => {
+    const fetch = vi.fn(
+      async (_input: Request) =>
+        new Response(new Uint8Array([0x89, 0x50]), {
+          headers: { "content-type": "image/png" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const caller = new Request("https://openseo.portal.example.test/", {
+      headers: {
+        "x-everyapp-identity": "map-identity",
+        cookie: "never-forward",
+      },
+    });
+    const result = await fetchHetznerMaps(
+      env,
+      "/v1/2dtiles/9/10/11?session=fixture",
+      {},
+      caller,
+    );
+    const [outgoing] = fetch.mock.calls[0]!;
+    expect(outgoing.url).toBe(
+      "https://portal.example.test/_ard/providers/openseo/api/integrations/google-maps/tile.googleapis.com/v1/2dtiles/9/10/11?session=fixture",
+    );
+    expect(outgoing.headers.get("x-everyapp-identity")).toBe("map-identity");
+    expect(outgoing.headers.has("cookie")).toBe(false);
+    expect(result.headers.get("content-type")).toBe("image/png");
   });
 
   it("does not construct a transport with a credential-bearing or plain HTTP origin", () => {

@@ -1,5 +1,6 @@
 import { Parser } from "htmlparser2";
 import { z } from "zod";
+import type { GoogleMapsViewport } from "@/types/schemas/google-maps";
 import { getOptionalEnvValue } from "@/server/lib/runtime-env";
 import {
   readMapGrant,
@@ -11,9 +12,8 @@ import {
 } from "@/shared/report-map";
 
 // Signed grants for the rank-grid widget's map (see src/shared/report-map.ts).
-// The grant is signed with the Maps key itself, so there is no extra secret to
-// configure, and a deployment without Google Maps issues no grants: its
-// reports keep the static grid drawing.
+// Hetzner uses a separate signing key since the Maps API key stays at the
+// gateway. Other deployments retain their existing key and grant format.
 
 // Long enough for a tab left open over a day, short enough that a grant
 // copied out of a report stops working.
@@ -181,6 +181,9 @@ async function sign(payload: string, apiKey: string) {
 }
 
 async function mapsKey() {
+  if (await getOptionalEnvValue("OPENSEO_HETZNER_GATEWAY")) {
+    return (await getOptionalEnvValue("OPENSEO_REPORT_MAP_GRANT_KEY")) ?? null;
+  }
   return (await getOptionalEnvValue("GOOGLE_MAPS_API_KEY"))?.trim() || null;
 }
 
@@ -266,4 +269,34 @@ export function grantCoversTile(
     south < area.north &&
     north > area.south
   );
+}
+
+/** Limit attribution requests to the same viewport and zoom envelope as
+ * the report tiles, including their zoom-dependent overscan. */
+export function boundReportMapViewport(
+  viewport: GoogleMapsViewport,
+  { area, minZoom, maxZoom }: MapGrantScope,
+): GoogleMapsViewport | null {
+  const { zoom } = viewport;
+  if (zoom < minZoom || zoom > maxZoom) return null;
+  const tiles = 2 ** zoom;
+  const longitudeMargin = (MARGIN_TILES * 360) / tiles;
+  const northLimit = tileLatitude(
+    Math.max(0, mercatorY(area.north) * tiles - MARGIN_TILES),
+    zoom,
+  );
+  const southLimit = tileLatitude(
+    Math.min(tiles, mercatorY(area.south) * tiles + MARGIN_TILES),
+    zoom,
+  );
+  const bounded = {
+    zoom,
+    north: Math.min(viewport.north, northLimit),
+    south: Math.max(viewport.south, southLimit),
+    east: Math.min(viewport.east, area.east + longitudeMargin),
+    west: Math.max(viewport.west, area.west - longitudeMargin),
+  };
+  return bounded.north > bounded.south && bounded.east > bounded.west
+    ? bounded
+    : null;
 }

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { AppError } from "@/server/lib/errors";
-import { getOptionalEnvValue } from "@/server/lib/runtime-env";
+import { fetchHetznerMaps } from "@/server/everyapp/hetzner-gateway";
+import { gatewayCallFor } from "@/server/lib/gateway-attribution";
+import { getWorkersEnv, getOptionalEnvValue } from "@/server/lib/runtime-env";
 import type { GoogleMapsViewport } from "@/types/schemas/google-maps";
 
 const sessionSchema = z.object({
@@ -16,6 +18,16 @@ const SESSION_REFRESH_MARGIN_MS = 60_000;
 let cachedSession: MapSession | null = null;
 
 async function googleRequest(path: string, init: RequestInit = {}) {
+  const env = await getWorkersEnv();
+  if (env?.OPENSEO_HETZNER_GATEWAY) {
+    const caller = gatewayCallFor();
+    return fetchHetznerMaps(
+      env,
+      path,
+      init,
+      caller instanceof Request ? caller : null,
+    );
+  }
   const apiKey = (await getOptionalEnvValue("GOOGLE_MAPS_API_KEY"))?.trim();
   if (!apiKey)
     throw new AppError(
@@ -100,9 +112,9 @@ async function getTile(zoom: number, x: number, y: number) {
   }
   // Keep Google's browser freshness window without creating a shared CDN cache
   // or storing imagery ourselves.
-  const maxAge = /max-age=(\d+)/.exec(
-    response.headers.get("Cache-Control") ?? "",
-  )?.[1];
+  const maxAge =
+    /max-age=(\d+)/.exec(response.headers.get("Cache-Control") ?? "")?.[1] ??
+    response.headers.get("x-ard-tile-max-age")?.match(/^\d+$/)?.[0];
   return new Response(response.body, {
     headers: {
       "Content-Type": contentType,
