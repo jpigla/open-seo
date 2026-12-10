@@ -143,6 +143,17 @@ describe("published MCP output schemas", () => {
   });
 });
 
+async function widgetHtml(client: Client) {
+  const { resources } = await client.listResources();
+  const resource = resources[0];
+  if (!resource) throw new Error("Missing MCP widget resource");
+  const { contents } = await client.readResource({ uri: resource.uri });
+  const content = contents[0];
+  if (!content || !("text" in content))
+    throw new Error("Missing MCP widget HTML");
+  return content.text;
+}
+
 describe("Hetzner Gateway tool catalog", () => {
   async function connect(readOnly?: boolean, widgets = false) {
     const server = createOpenSeoMcpServer(
@@ -202,17 +213,6 @@ describe("Hetzner Gateway tool catalog", () => {
       await Promise.all([standalone.close(), write.close(), read.close()]);
     }
   });
-
-  async function widgetHtml(client: Client) {
-    const { resources } = await client.listResources();
-    const resource = resources[0];
-    if (!resource) throw new Error("Missing MCP widget resource");
-    const { contents } = await client.readResource({ uri: resource.uri });
-    const content = contents[0];
-    if (!content || !("text" in content))
-      throw new Error("Missing MCP widget HTML");
-    return content.text;
-  }
 
   it("serves a mode-specific MCP widget document without changing standalone", async () => {
     const standalone = await connect(undefined, true);
