@@ -1,0 +1,22 @@
+[Unit]
+Description=OpenSEO private standalone (rootless Podman)
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=30min
+StartLimitBurst=3
+
+[Service]
+Type=notify
+NotifyAccess=all
+WorkingDirectory=/srv/apps/open-seo
+EnvironmentFile=/srv/apps/open-seo/config/open-seo.env
+ExecStart=/srv/apps/open-seo/src/deploy/hetzner/open-seo.sh run
+ExecStopPost=/srv/apps/open-seo/src/deploy/hetzner/open-seo.sh cleanup
+KillMode=mixed
+TimeoutStartSec=10min
+TimeoutStopSec=3min
+Restart=on-failure
+RestartSec=20s
+
+[Install]
+WantedBy=default.target
