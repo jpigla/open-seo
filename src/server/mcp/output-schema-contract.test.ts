@@ -203,29 +203,31 @@ describe("Hetzner Gateway tool catalog", () => {
     }
   });
 
+  async function widgetHtml(client: Client) {
+    const { resources } = await client.listResources();
+    const resource = resources[0];
+    if (!resource) throw new Error("Missing MCP widget resource");
+    const { contents } = await client.readResource({ uri: resource.uri });
+    const content = contents[0];
+    if (!content || !("text" in content))
+      throw new Error("Missing MCP widget HTML");
+    return content.text;
+  }
+
   it("serves a mode-specific MCP widget document without changing standalone", async () => {
     const standalone = await connect(undefined, true);
     const write = await connect(false, true);
     const read = await connect(true, true);
-    const html = async (client: Client) => {
-      const { resources } = await client.listResources();
-      const { contents } = await client.readResource({ uri: resources[0].uri });
-      return contents[0];
-    };
     try {
-      expect(await html(standalone.client)).toMatchObject({
-        text: "<html><head></head><body></body></html>",
-      });
-      expect(await html(write.client)).toMatchObject({
-        text: expect.stringContaining(
-          'name="openseo-gateway-tools" content="read-write"',
-        ),
-      });
-      expect(await html(read.client)).toMatchObject({
-        text: expect.stringContaining(
-          'name="openseo-gateway-tools" content="read-only"',
-        ),
-      });
+      expect(await widgetHtml(standalone.client)).toBe(
+        "<html><head></head><body></body></html>",
+      );
+      expect(await widgetHtml(write.client)).toContain(
+        'name="openseo-gateway-tools" content="read-write"',
+      );
+      expect(await widgetHtml(read.client)).toContain(
+        'name="openseo-gateway-tools" content="read-only"',
+      );
     } finally {
       await Promise.all([standalone.close(), write.close(), read.close()]);
     }
