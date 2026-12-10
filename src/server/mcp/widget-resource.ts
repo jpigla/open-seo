@@ -1,7 +1,10 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { MCP_WIDGET_URI } from "@/shared/mcp-contracts";
 
-export function registerWidgetResource(server: McpServer) {
+export function registerWidgetResource(
+  server: McpServer,
+  gateway?: { readOnly: boolean },
+) {
   const meta = {
     ui: {
       prefersBorder: true,
@@ -21,7 +24,12 @@ export function registerWidgetResource(server: McpServer) {
           {
             uri: MCP_WIDGET_URI,
             mimeType: "text/html;profile=mcp-app",
-            text: html,
+            text: gateway
+              ? html.replace(
+                  /<head>/i,
+                  `$&<meta name="openseo-gateway-tools" content="${gateway.readOnly ? "read-only" : "read-write"}">`,
+                )
+              : html,
             _meta: meta,
           },
         ],

@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { listMembers } from "@every-app/sdk/server";
+import { withHetznerGateway } from "@/server/everyapp/hetzner-gateway";
 import { getAgentByName } from "agents";
 import { safeValidateUIMessages } from "ai";
 import { and, eq, gt } from "drizzle-orm";
@@ -141,7 +142,10 @@ async function begin(
   if (command.schema !== SCHEMA_VERSION) {
     return refuse(TransferProblem.VersionMismatch);
   }
-  const { members } = await listMembers({ env, for: gatewayCallFor() });
+  const { members } = await listMembers({
+    env: withHetznerGateway(env),
+    for: gatewayCallFor(),
+  });
   const memberByEmail = new Map(
     members.map((member) => [member.email.toLowerCase(), member]),
   );

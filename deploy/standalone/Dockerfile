@@ -9,14 +9,16 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY patches ./patches
 RUN pnpm install --frozen-lockfile
 COPY . .
-# The client bundle inlines AUTH_MODE at build time (vite envPrefix) only as a
-# fallback: the server publishes the mode chosen at initialization
-# (scripts/celld/runtime/configure.mjs) on every page it serves.
-ENV VITE_SHOW_DEVTOOLS=false AUTH_MODE=password
+# The Hetzner EveryApp profile needs the compile-time EveryApp UI as well
+# as the runtime mode. The upstream image keeps the password build.
+ARG OPENSEO_BUILD_AUTH_MODE=password
+ENV VITE_SHOW_DEVTOOLS=false AUTH_MODE=$OPENSEO_BUILD_AUTH_MODE
 RUN pnpm build:standalone
 
 FROM node:22-bookworm-slim@sha256:48e4b67d85f87bd551df43704e24d252f56cc5f8e9718841aace50f19948f0f9 AS runtime
 ARG TARGETARCH
+ARG OPENSEO_BUILD_AUTH_MODE=password
+ENV OPENSEO_BUILD_AUTH_MODE=$OPENSEO_BUILD_AUTH_MODE
 ARG CELLD_VERSION=0.5.1
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && \
     rm -rf /var/lib/apt/lists/* /usr/local/lib/node_modules /opt/yarn* && \

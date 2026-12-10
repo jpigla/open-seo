@@ -52,6 +52,34 @@ describe("DataForSEO transport", () => {
     ).resolves.toEqual(envelope);
   });
 
+  it.each([
+    ["app_monthly_cap_exceeded", "RATE_LIMITED"],
+    ["app_usage_reconciliation_required", "RATE_LIMITED"],
+    ["rate_limited", "RATE_LIMITED"],
+  ])(
+    "classifies gateway refusal %s without retrying",
+    async (gatewayCode, code) => {
+      const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json(
+          { error: gatewayCode, message: "Gateway budget refusal" },
+          {
+            status: 429,
+            headers: { "x-everyapp-error": gatewayCode },
+          },
+        ),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+      await expect(
+        dataforseoPost("/v3/backlinks/summary/live", []),
+      ).rejects.toMatchObject({
+        code,
+        message: "Gateway budget refusal",
+        details: { gatewayError: gatewayCode },
+      });
+      expect(fetchMock).toHaveBeenCalledOnce();
+    },
+  );
+
   // An unverified account answers with HTTP 403 (status_code 40104). Left as
   // INTERNAL_ERROR it reached self-hosters as "an unexpected error occurred".
   it("maps a 403 to DATAFORSEO_AUTH_FAILED", async () => {

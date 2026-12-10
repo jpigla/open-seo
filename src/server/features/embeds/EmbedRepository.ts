@@ -27,6 +27,23 @@ async function insertLink(params: {
     .onConflictDoNothing();
 }
 
+async function replaceLink(
+  projectId: string,
+  previous: string,
+  token: string,
+  userId: string,
+) {
+  await db
+    .update(projectEmbeds)
+    .set({ token, createdByUserId: userId })
+    .where(
+      and(
+        eq(projectEmbeds.projectId, projectId),
+        eq(projectEmbeds.token, previous),
+      ),
+    );
+}
+
 async function deleteLink(projectId: string) {
   await db.delete(projectEmbeds).where(eq(projectEmbeds.projectId, projectId));
 }
@@ -63,6 +80,7 @@ async function getLinkByToken(token: string) {
 export const EmbedRepository = {
   getTokenForProject,
   insertLink,
+  replaceLink,
   deleteLink,
   getLinkByToken,
 };

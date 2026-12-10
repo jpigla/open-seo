@@ -36,8 +36,10 @@ for attempt in $(seq 1 30); do
 done
 [ "$ready" = 1 ] || { echo 'Database migrations did not apply' >&2; exit 1; }
 curl -fsS -X POST http://127.0.0.1:8081/reload >/dev/null
+ready_path=/api/health
+if [ "${AUTH_MODE:-}" = everyapp ]; then ready_path=/_openseo/ready; fi
 for attempt in $(seq 1 90); do
-  if curl -fsS http://127.0.0.1:8080/api/health >/dev/null; then
+  if curl -fsS "http://127.0.0.1:8080$ready_path" >/dev/null; then
     echo 'OpenSEO initialized and ready.'
     exit 0
   fi

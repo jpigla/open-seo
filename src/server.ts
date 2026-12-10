@@ -176,7 +176,13 @@ async function handleEveryAppRequest(
 ): Promise<Response> {
   if (new URL(request.url).pathname.startsWith("/__everyapp/")) {
     const { everyAppTools } = await import("@/server/everyapp/tools");
-    return everyAppTools.fetch(request, env, ctx);
+    return everyAppTools.fetch(
+      "OPENSEO_HETZNER_GATEWAY" in env
+        ? requestWithPublicOrigin(request)
+        : request,
+      env,
+      ctx,
+    );
   }
   // everyApp() also drops any Set-Cookie on the way out.
   return everyApp<Env>(async (verified, _env, _ctx, user) => {
@@ -186,6 +192,24 @@ async function handleEveryAppRequest(
       const { EveryAppTransferReceiver } =
         await import("@/server/features/every-app-transfer/EveryAppTransferReceiver");
       return EveryAppTransferReceiver.handleTransferRequest(verified);
+    }
+    if ("OPENSEO_HETZNER_GATEWAY" in env) {
+      const isMcp = new URL(verified.url).pathname === MCP_ROUTE;
+      if (isMcp) {
+        if (!user || user.channel !== "api")
+          return new Response(null, { status: 403 });
+        const { handleHetznerOpenSeoMcpRequest } =
+          await import("@/server/mcp/transport");
+        return serveEveryAppRequest(verified, user, () =>
+          handleHetznerOpenSeoMcpRequest(
+            requestWithPublicOrigin(verified),
+            user,
+            env,
+            ctx,
+          ),
+        );
+      }
+      if (user?.channel === "api") return new Response(null, { status: 403 });
     }
     return serveEveryAppRequest(verified, user, () =>
       handleAppRequest(verified, env, ctx),
@@ -199,6 +223,17 @@ function handleFetch(
   ctx: ExecutionContext,
 ): Response | Promise<Response> {
   if (getAuthMode(env.AUTH_MODE) === "everyapp") {
+    if (
+      "OPENSEO_HETZNER_GATEWAY" in env &&
+      new URL(request.url).pathname === "/_openseo/ready" &&
+      request.method === "GET"
+    ) {
+      // Private deployment probe; no identity or tenant information is returned.
+      return env.DB.prepare("SELECT 1")
+        .first()
+        .then(() => new Response(null, { status: 204 }))
+        .catch(() => new Response(null, { status: 503 }));
+    }
     return handleEveryAppRequest(request, env, ctx);
   }
   return handleAppRequest(request, env, ctx);
@@ -273,7 +308,11 @@ async function handleAppRequest(
     );
   }
 
-  return appFetch(request);
+  return appFetch(
+    authMode === "everyapp" && "OPENSEO_HETZNER_GATEWAY" in env
+      ? publicRequest
+      : request,
+  );
 }
 
 // Export Workflow classes as named exports. SiteAuditWorkflow and the

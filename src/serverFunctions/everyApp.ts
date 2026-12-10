@@ -32,8 +32,14 @@ export const getEveryAppAccount = createServerFn({ method: "GET" })
     if (!isEveryAppAuthMode(await getOptionalEnvValue("AUTH_MODE"))) {
       return null;
     }
+    const gatewayUrl = await getEveryAppGatewayUrl();
+    const isHetzner = Boolean(
+      await getOptionalEnvValue("OPENSEO_HETZNER_GATEWAY"),
+    );
     return {
       email: context.userEmail,
-      gatewayUrl: await getEveryAppGatewayUrl(),
+      gatewayUrl,
+      mcpTokenUrl:
+        isHetzner && gatewayUrl ? gatewayUrl + "/_ard/openseo-mcp" : null,
     };
   });

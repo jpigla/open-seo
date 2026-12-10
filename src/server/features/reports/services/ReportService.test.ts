@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { usesBetterAuthServer } from "@/server/lib/runtime-env";
+import {
+  getOptionalEnvValue,
+  usesBetterAuthServer,
+} from "@/server/lib/runtime-env";
 import { formatCount } from "@/shared/format";
 import {
   REPORT_MAX_BYTES_PER_ORG,
@@ -31,6 +34,7 @@ vi.mock("cloudflare:workers", () => ({
 }));
 vi.mock("@/server/lib/runtime-env", () => ({
   usesBetterAuthServer: vi.fn(),
+  getOptionalEnvValue: vi.fn().mockResolvedValue(undefined),
 }));
 
 const html = "<!doctype html><html><body>Hi</body></html>";
@@ -271,13 +275,47 @@ describe("sharing", () => {
     expect(mocks.setShareToken).not.toHaveBeenCalled();
   });
 
+  it("reissues an invalidated publication using a compare-and-swap on the stale token", async () => {
+    const stale = "a".repeat(32);
+    mocks.getReport.mockResolvedValue({
+      ...storedReport,
+      shareToken: stale,
+      sharedAt: "old",
+    });
+    vi.mocked(getOptionalEnvValue).mockImplementation((name) =>
+      Promise.resolve(
+        {
+          AUTH_MODE: "everyapp",
+          OPENSEO_HETZNER_GATEWAY: "https://portal.example.test",
+          OPENSEO_PUBLIC_REPORTS: "1",
+          OPENSEO_PUBLIC_REPORT_KEY: "b".repeat(64),
+        }[name],
+      ),
+    );
+    try {
+      const republished = await share();
+      expect(republished.shareToken).not.toBe(stale);
+      expect(mocks.setShareToken).toHaveBeenLastCalledWith(
+        "project_1",
+        "report_1",
+        {
+          shareToken: republished.shareToken,
+          sharedAt: republished.sharedAt,
+        },
+        stale,
+      );
+    } finally {
+      vi.mocked(getOptionalEnvValue).mockResolvedValue(undefined);
+    }
+  });
+
   // A self-hosted deployment cannot serve the link, so a minted token would be
   // a link that silently does nothing. Refused before the report is even read.
   it("refuses to mint when the deployment is not hosted", async () => {
     vi.mocked(usesBetterAuthServer).mockResolvedValue(false);
 
     await expect(share()).rejects.toThrow(
-      "Sharing is only available on hosted OpenSEO.",
+      "Public sharing is not enabled on this deployment.",
     );
     expect(mocks.setShareToken).not.toHaveBeenCalled();
     expect(mocks.getReport).not.toHaveBeenCalled();

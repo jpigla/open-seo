@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { runEmbedCall } from "@/server/features/embeds/embedRoutes";
+import { WidgetTool } from "@/shared/mcp-contracts";
+import {
+  publicEmbedArgs,
+  runEmbedCall,
+} from "@/server/features/embeds/embedRoutes";
 
 const mocks = vi.hoisted(() => ({
   env: { AUTH_MODE: "hosted" },
@@ -84,5 +88,44 @@ describe("runEmbedCall", () => {
 
     expect(response.status).toBe(404);
     expect(mocks.getConfigs).not.toHaveBeenCalled();
+  });
+});
+
+describe("Hetzner anonymous widget inputs", () => {
+  it("allows the rendered views and filters and strips the caller's project", () => {
+    const allowed = publicEmbedArgs(WidgetTool.SearchConsole, {
+      projectId: "foreign",
+      dimensions: ["query"],
+      dateRange: "last_3_months",
+      filters: [
+        {
+          dimension: "page",
+          operator: "equals",
+          expression: "https://example.test/a",
+        },
+      ],
+    });
+    expect(allowed).toMatchObject({ rowLimit: 100, dimensions: ["query"] });
+    expect(allowed).not.toHaveProperty("projectId");
+    expect(
+      publicEmbedArgs(WidgetTool.RankTracker, {
+        trackerId: "rank_1",
+        limit: 1000,
+      }),
+    ).not.toBeNull();
+  });
+
+  it.each([
+    { rowLimit: 25000 },
+    { dimensions: ["country"] },
+    { startRow: 9999 },
+    { scope: "generativeAi" },
+    {
+      filters: [
+        { dimension: "query", operator: "includingRegex", expression: ".*" },
+      ],
+    },
+  ])("rejects broader queries from an anonymous capability", (args) => {
+    expect(publicEmbedArgs(WidgetTool.SearchConsole, args)).toBeNull();
   });
 });

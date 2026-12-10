@@ -69,7 +69,7 @@ export default defineConfig(
     // AUTH_MODE=everyapp builds OpenSEO for an Every App gateway, from
     // cloudflare.config.ts rather than wrangler.jsonc (everyapp.config.ts).
     // The client reads the same AUTH_MODE, so both sides agree.
-    const everyApp = env.AUTH_MODE === "everyapp";
+    const everyApp = !standalone && env.AUTH_MODE === "everyapp";
 
     return {
       // Static files (favicons, manifest) live beside the app code instead of at

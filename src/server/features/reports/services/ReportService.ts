@@ -1,11 +1,14 @@
 import { ReportRepository } from "@/server/features/reports/repositories/ReportRepository";
-import { sharesEnabled } from "@/server/features/reports/shareAccess";
+import {
+  mintPublicationToken,
+  sharesEnabled,
+  validPublicationToken,
+} from "@/server/features/reports/shareAccess";
 import { AppError } from "@/server/lib/errors";
 import { CHATGPT_CLIENT_LABEL } from "@/server/mcp/client-label";
 import { captureServerEvent } from "@/server/lib/posthog";
 import { runAfterResponse } from "@/server/lib/background";
 import { formatCount } from "@/shared/format";
-import { mintShareToken } from "@/shared/report-share";
 import {
   REPORT_MAX_BYTES_PER_ORG,
   REPORT_MAX_HTML_BYTES,
@@ -283,19 +286,24 @@ async function shareReport(params: ShareParams): Promise<ReportMetadata> {
   if (!(await sharesEnabled())) {
     throw new AppError(
       "VALIDATION_ERROR",
-      "Sharing is only available on hosted OpenSEO.",
+      "Public sharing is not enabled on this deployment.",
     );
   }
 
   const report = await getReport(params.projectId, params.reportId);
-  if (report.shareToken) return report;
+  if (
+    report.shareToken &&
+    (await validPublicationToken("report", report.shareToken))
+  )
+    return report;
 
-  const shareToken = mintShareToken();
+  const shareToken = await mintPublicationToken("report");
   const sharedAt = new Date().toISOString();
   const created = await ReportRepository.setShareToken(
     params.projectId,
     params.reportId,
     { shareToken, sharedAt },
+    ...(report.shareToken ? [report.shareToken] : []),
   );
   // Another publisher may have won after our read. Return its stored token,
   // and emit the shared event only for the request that created it.

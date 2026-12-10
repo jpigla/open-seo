@@ -266,13 +266,21 @@ const EVERY_APP_SKILLS_COMMAND = "npx skills add every-app/open-seo";
  * install on their own.
  */
 function EveryAppAgentSetup() {
-  const gatewayUrl = useQuery(everyAppAccountQueryOptions()).data?.gatewayUrl;
+  const { data: account } = useQuery(everyAppAccountQueryOptions());
+  const gatewayUrl = account?.gatewayUrl;
   return (
     <>
       <Section
         title="Connect your agent to Every App"
         description="Every App has one address for your agent, and it covers OpenSEO and your other apps. Connect it once."
       >
+        {account?.mcpTokenUrl ? (
+          <Row label="Access token">
+            <a href={account.mcpTokenUrl}>
+              Manage your OpenSEO MCP token in Every App
+            </a>
+          </Row>
+        ) : null}
         {gatewayUrl ? (
           <Row label="MCP server URL">
             <div className="o-ws-url">

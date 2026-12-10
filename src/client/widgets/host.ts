@@ -20,7 +20,7 @@ export type WidgetHost = {
   conversation?: {
     clientName: string | undefined;
     ask: (prompt: string, context: unknown) => void;
-    saveKeywords: (
+    saveKeywords?: (
       projectId: unknown,
       keywords: string[],
       onSaved: () => void,

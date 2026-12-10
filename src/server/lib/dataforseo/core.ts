@@ -76,6 +76,13 @@ async function gatewayRefusalError(response: Response) {
     gatewayError: refusal.code,
     gatewayMessage: refusal.message,
   };
+  if (
+    refusal.code === "app_monthly_cap_exceeded" ||
+    refusal.code === "app_usage_reconciliation_required" ||
+    refusal.code === "rate_limited"
+  ) {
+    return new AppError("RATE_LIMITED", refusal.message, details);
+  }
   if (refusal.code === "integration_not_configured") {
     return new AppError(
       "DATAFORSEO_AUTH_FAILED",

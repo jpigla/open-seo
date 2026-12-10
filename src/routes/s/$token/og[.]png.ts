@@ -1,15 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { ReportRepository } from "@/server/features/reports/repositories/ReportRepository";
 import {
-  SHARE_TOKEN_PATTERN,
-  sharesEnabled,
+  hetznerPublicReportsEnabled,
+  validPublicationToken,
 } from "@/server/features/reports/shareAccess";
 import { textResponse } from "@/shared/report-sandbox";
 
 export async function handleReportSocialImage(
   token: string,
 ): Promise<Response> {
-  if (!(await sharesEnabled()) || !SHARE_TOKEN_PATTERN.test(token)) {
+  if (!(await validPublicationToken("report", token))) {
     return textResponse("This report isn't shared.", 404);
   }
   const report = await ReportRepository.getSharedReportByToken(token);
@@ -28,7 +28,9 @@ export async function handleReportSocialImage(
     return new Response(null, {
       status: 302,
       headers: {
-        Location: "https://openseo.so/social-card.jpg",
+        Location: (await hetznerPublicReportsEnabled())
+          ? "/android-chrome-512x512.png"
+          : "https://openseo.so/social-card.jpg",
         "Cache-Control": "no-store",
         "Referrer-Policy": "no-referrer",
         "X-Robots-Tag": "noindex, nofollow",

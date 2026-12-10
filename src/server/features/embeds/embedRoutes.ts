@@ -2,6 +2,7 @@ import { env } from "cloudflare:workers";
 import type { CallToolResult } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { EmbedService } from "@/server/features/embeds/EmbedService";
+import { hetznerPublicReportsEnabled } from "@/server/features/reports/shareAccess";
 import { asAppError } from "@/server/lib/errors";
 import { objectSchema } from "@/server/mcp/output-schemas";
 import { getPublicOrigin } from "@/server/mcp/public-origin";
@@ -14,6 +15,8 @@ import {
   type EmbedWidget,
 } from "@/shared/embeds";
 import {
+  rankTrackerSchema,
+  searchConsoleSchema,
   widgetContextSchema,
   widgetSnapshotSchema,
   WidgetTool,
@@ -106,6 +109,81 @@ const embedToolSchema = z.enum([
   WidgetTool.SearchConsole,
 ]);
 
+// These are the controls the anonymous widget actually renders. In
+// particular, the link is not a general-purpose Search Console proxy.
+const publicDateRange = z.enum([
+  "last_7_days",
+  "last_28_days",
+  "last_3_months",
+  "last_6_months",
+  "last_12_months",
+  "last_16_months",
+]);
+const publicSearchArgs = z.strictObject({
+  projectId: z.unknown().optional(), // ignored; always set from the link
+  dimensions: z
+    .union([
+      z.tuple([z.literal("query")]),
+      z.tuple([z.literal("page")]),
+      z.tuple([z.literal("query"), z.literal("page")]),
+    ])
+    .optional(),
+  dateRange: publicDateRange.optional(),
+  filters: z
+    .array(
+      z.strictObject({
+        dimension: z.literal("page"),
+        operator: z.literal("equals"),
+        expression: z.string().url().max(2048),
+      }),
+    )
+    .max(1)
+    .optional(),
+  rowLimit: z.number().int().min(1).max(100).default(100),
+  startRow: z.number().int().min(0).max(1000).optional(),
+  minPosition: z.literal(5).optional(),
+  maxPosition: z.literal(20).optional(),
+  minImpressions: z.literal(50).optional(),
+});
+const publicRankArgs = z.strictObject({
+  projectId: z.unknown().optional(),
+  trackerId: z.string().min(1).max(80).optional(),
+  offset: z.number().int().min(0).max(1000).optional(),
+  limit: z.number().int().min(1).max(1000).default(100),
+});
+
+export function publicEmbedArgs(tool: WidgetTool, value: unknown) {
+  const validated = (
+    tool === WidgetTool.SearchConsole ? publicSearchArgs : publicRankArgs
+  ).safeParse(value);
+  if (!validated.success) return null;
+  const { projectId: _project, ...args } = validated.data;
+  return args;
+}
+
+const search = searchConsoleSchema.shape;
+const rank = rankTrackerSchema.shape;
+const publicSearchOutput = z.object({
+  ok: search.ok,
+  reason: search.reason,
+  connectionRequired: search.connectionRequired,
+  connectUrl: search.connectUrl,
+  setupDocsUrl: search.setupDocsUrl,
+  siteUrl: search.siteUrl,
+  startDate: search.startDate,
+  endDate: search.endDate,
+  dimensions: search.dimensions,
+  rowCount: search.rowCount,
+  rows: search.rows,
+  nextStartRow: search.nextStartRow,
+  hasMore: search.hasMore,
+});
+const publicRankOutput = z.object({
+  configs: rank.configs,
+  config: rank.config,
+  results: rank.results,
+});
+
 type EmbedToolArgs = Parameters<
   (typeof EMBED_TOOL_DEFINITIONS)[keyof typeof EMBED_TOOL_DEFINITIONS]["handler"]
 >[0];
@@ -137,9 +215,15 @@ export async function runEmbedCall(token: string, request: Request) {
   if (!call.success || !tool.success)
     return jsonResponse({ error: "This widget isn't available here." }, 400);
 
+  const restricted = await hetznerPublicReportsEnabled();
+  const publicArgs = restricted
+    ? publicEmbedArgs(tool.data, call.data.arguments)
+    : null;
+  if (restricted && !publicArgs)
+    return jsonResponse({ error: "This widget request isn't valid." }, 400);
   const definition = EMBED_TOOL_DEFINITIONS[tool.data];
   const args = objectSchema(definition.config.inputSchema).safeParse({
-    ...call.data.arguments,
+    ...(publicArgs ?? call.data.arguments),
     projectId: link.projectId,
   });
   if (!args.success)
@@ -149,7 +233,7 @@ export async function runEmbedCall(token: string, request: Request) {
   try {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- parsed against this tool's own inputSchema just above
     result = await definition.handler(args.data as EmbedToolArgs, {
-      auth: link.auth,
+      auth: restricted ? { ...link.auth, publicEmbed: true } : link.auth,
     });
   } catch (error) {
     if (!asAppError(error)) {
@@ -163,10 +247,24 @@ export async function runEmbedCall(token: string, request: Request) {
       { error: resultText(result) || "Couldn't load this widget." },
       400,
     );
+  const projected = restricted
+    ? (tool.data === WidgetTool.SearchConsole
+        ? publicSearchOutput
+        : publicRankOutput
+      ).safeParse(result.structuredContent)
+    : null;
+  if (projected && !projected.success)
+    return jsonResponse({ error: "Widget response unavailable." }, 502);
   const snapshot: WidgetSnapshot = widgetSnapshotSchema.parse({
-    context: { tool: tool.data, arguments: args.data },
-    data: result.structuredContent,
-    text: resultText(result),
+    context: { tool: tool.data, arguments: publicArgs ?? args.data },
+    data: projected?.data ?? result.structuredContent,
+    text: restricted ? "" : resultText(result),
   });
+  if (
+    restricted &&
+    new TextEncoder().encode(JSON.stringify(snapshot)).length > 1024 * 1024
+  ) {
+    return jsonResponse({ error: "Widget response is too large." }, 422);
+  }
   return jsonResponse(snapshot);
 }

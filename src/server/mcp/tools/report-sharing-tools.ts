@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { ReportService } from "@/server/features/reports/services/ReportService";
-import { sharesEnabled } from "@/server/features/reports/shareAccess";
+import { validPublicationToken } from "@/server/features/reports/shareAccess";
 import { buildProjectMeta } from "@/server/mcp/context";
 import { mcpResponse } from "@/server/mcp/formatters";
 import { optionalMetaOutputSchema } from "@/server/mcp/output-schemas";
@@ -11,7 +11,8 @@ import { sharePath } from "@/shared/report-share";
 import type { ReportMetadata } from "@/types/schemas/reports";
 
 export async function reportShareUrl(report: ReportMetadata, baseUrl: string) {
-  return report.shareToken && (await sharesEnabled())
+  return report.shareToken &&
+    (await validPublicationToken("report", report.shareToken))
     ? buildDashboardUrl(baseUrl, sharePath(report.shareToken))
     : null;
 }
@@ -36,7 +37,7 @@ export const setReportSharingTool = {
   config: {
     title: "Set report sharing",
     description:
-      "Turn public sharing on or off for one saved report. Anyone with shareUrl can read the latest saved version without an account, so enable sharing only when the user explicitly asks for it, in their prompt or in instructions for the skill. Repeating true preserves the existing link; false revokes it, and enabling again creates a new link. Public sharing is available only on hosted OpenSEO. Uses no credits. To retrieve an existing link without changing access, use get_report.",
+      "Turn public sharing on or off for one saved report. Anyone with shareUrl can read the latest saved version without an account, so enable sharing only when the user explicitly asks for it, in their prompt or in instructions for the skill. Repeating true preserves the existing link; false revokes it, and enabling again creates a new link. Public sharing requires a deployment with public sharing enabled. Uses no credits. To retrieve an existing link without changing access, use get_report.",
     inputSchema: sharingInputSchema,
     outputSchema: z.looseObject({
       reportId: z.string(),

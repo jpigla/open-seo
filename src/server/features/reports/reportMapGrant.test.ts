@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  boundReportMapViewport,
   createReportMapGrants,
   grantCoversTile,
   verifyReportMapGrant,
@@ -85,4 +86,19 @@ describe("report map grants", () => {
 
     expect(await createReportMapGrants(reportWithGrid)).toEqual([]);
   });
+});
+
+it("bounds public copyright lookups to the grant's tile envelope", () => {
+  const scope = {
+    area: { north: 41, south: 40, east: -79, west: -80 },
+    minZoom: 12,
+    maxZoom: 16,
+  };
+  const full = { zoom: 14, north: 60, south: 20, east: -30, west: -120 };
+  const bounded = boundReportMapViewport(full, scope);
+  expect(bounded).toMatchObject({ zoom: 14 });
+  expect(bounded?.north).toBeLessThan(42);
+  expect(bounded?.west).toBeGreaterThan(-81);
+  expect(boundReportMapViewport({ ...full, east: -110 }, scope)).toBeNull();
+  expect(boundReportMapViewport({ ...full, zoom: 3 }, scope)).toBeNull();
 });

@@ -1,3 +1,4 @@
+import type { EveryAppUser } from "@every-app/sdk/server";
 import { createMcpHandler } from "agents/mcp/server";
 import {
   hostHeaderValidationResponse,
@@ -10,6 +11,7 @@ import {
 import { getHostedBaseUrl } from "@/lib/auth";
 import { MCP_SCOPE } from "@/lib/oauth-resource";
 import { resolveCloudflareAccessContext } from "@/middleware/ensure-user/cloudflareAccess";
+import { resolveEveryAppUserContext } from "@/middleware/ensure-user/everyApp";
 import { resolveLocalNoAuthContext } from "@/middleware/ensure-user/delegated";
 import {
   createWorkersOAuthMcpProps,
@@ -83,6 +85,7 @@ async function handleLegacyJsonRequest(
   request: Request,
   props: McpProps,
   supportsApps: boolean,
+  gateway?: { readOnly: boolean },
 ) {
   if (request.method !== "POST") {
     return withMcpCors(
@@ -105,7 +108,7 @@ async function handleLegacyJsonRequest(
   // before the request completes. JSON mode silently drops server-to-client
   // requests (sampling/elicitation) and would hang the buffered response —
   // no OpenSEO tool issues them.
-  const server = createOpenSeoMcpServer(props, supportsApps);
+  const server = createOpenSeoMcpServer(props, supportsApps, gateway);
   const transport = new WebStandardStreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -132,9 +135,10 @@ function createRequestHandler(
   props: McpProps,
   supportsApps: boolean,
   allowedOriginHostnames?: string[],
+  gateway?: { readOnly: boolean },
 ) {
   const modernHandler = createMcpHandler(
-    () => createOpenSeoMcpServer(props, supportsApps),
+    () => createOpenSeoMcpServer(props, supportsApps, gateway),
     {
       route: MCP_ROUTE,
       allowedOriginHostnames,
@@ -160,7 +164,10 @@ function createRequestHandler(
     }
 
     const rejection = validateLegacyRequest(request, allowedOriginHostnames);
-    return rejection ?? handleLegacyJsonRequest(request, props, supportsApps);
+    return (
+      rejection ??
+      handleLegacyJsonRequest(request, props, supportsApps, gateway)
+    );
   };
 }
 
@@ -285,4 +292,38 @@ export async function handleSelfHostedOpenSeoMcpRequest(
     env,
     ctx,
   );
+}
+
+/** The Hetzner portal already verified a revocable per-user MCP credential.
+ * Reuse OpenSEO's own tool and resource transport rather than translating JSON-RPC.
+ */
+export async function handleHetznerOpenSeoMcpRequest(
+  request: Request,
+  user: EveryAppUser,
+  env: unknown,
+  ctx: ExecutionContext,
+): Promise<Response> {
+  if (
+    user.channel !== "api" ||
+    !user.scopes.includes(MCP_SCOPE) ||
+    request.headers.has("origin")
+  ) {
+    return new Response("MCP credential required", { status: 403 });
+  }
+  const identity = await resolveEveryAppUserContext(user);
+  const props = createWorkersOAuthMcpProps({
+    ...identity,
+    baseUrl: getPublicOrigin(request),
+    clientId: user.actor.sub,
+    scopes: user.scopes,
+    userAgent: request.headers.get("user-agent") ?? undefined,
+  });
+  return createRequestHandler(
+    props,
+    await supportsMcpApps(request),
+    undefined,
+    {
+      readOnly: user.scopes.includes("mcp:read"),
+    },
+  )(request, env, ctx);
 }

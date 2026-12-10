@@ -1,7 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { z } from "zod";
 import { GoogleMapsService } from "@/server/features/local-seo/services/GoogleMapsService";
-import { verifyReportMapGrant } from "@/server/features/reports/reportMapGrant";
+import {
+  boundReportMapViewport,
+  verifyReportMapGrant,
+} from "@/server/features/reports/reportMapGrant";
 import { googleMapsViewportSchema } from "@/types/schemas/google-maps";
 
 // Google requires the map's copyright line for what is on screen, so the
@@ -31,12 +34,18 @@ export const Route = createFileRoute("/report-map/$grant/copyright")({
         const viewport = viewportQuerySchema
           .pipe(googleMapsViewportSchema)
           .safeParse(query);
-        if (!viewport.success || !(await verifyReportMapGrant(params.grant)))
+        const scope =
+          viewport.success && (await verifyReportMapGrant(params.grant));
+        const bounded =
+          scope &&
+          viewport.success &&
+          boundReportMapViewport(viewport.data, scope);
+        if (!bounded)
           return Response.json(
             { error: "Not found." },
             { status: 404, headers },
           );
-        const copyright = await GoogleMapsService.getCopyright(viewport.data);
+        const copyright = await GoogleMapsService.getCopyright(bounded);
         return Response.json({ copyright }, { headers });
       },
     },
