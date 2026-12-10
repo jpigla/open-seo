@@ -23,6 +23,7 @@ export function getPublicOrigin(request: Request) {
   const configured = env.BETTER_AUTH_URL?.trim();
   if (
     mode === "password" ||
+    (mode === "everyapp" && "OPENSEO_HETZNER_GATEWAY" in env) ||
     (mode === "local_noauth" && configured && hasOperatorSecret())
   ) {
     return new URL(configured ?? "").origin;

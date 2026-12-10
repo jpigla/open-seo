@@ -183,8 +183,9 @@ async function handleEveryAppRequest(
     // The one public route (everyapp.config.ts): a self-hosted install
     // moving here, gated by the transfer code's secret, not a member.
     if (new URL(verified.url).pathname === EVERY_APP_TRANSFER_PATH) {
-      const { EveryAppTransferReceiver } =
-        await import("@/server/features/every-app-transfer/EveryAppTransferReceiver");
+      const { EveryAppTransferReceiver } = await import(
+        "@/server/features/every-app-transfer/EveryAppTransferReceiver"
+      );
       return EveryAppTransferReceiver.handleTransferRequest(verified);
     }
     return serveEveryAppRequest(verified, user, () =>
@@ -199,6 +200,17 @@ function handleFetch(
   ctx: ExecutionContext,
 ): Response | Promise<Response> {
   if (getAuthMode(env.AUTH_MODE) === "everyapp") {
+    if (
+      "OPENSEO_HETZNER_GATEWAY" in env &&
+      new URL(request.url).pathname === "/_openseo/ready" &&
+      request.method === "GET"
+    ) {
+      // Private deployment probe; no identity or tenant information is returned.
+      return env.DB.prepare("SELECT 1")
+        .first()
+        .then(() => new Response(null, { status: 204 }))
+        .catch(() => new Response(null, { status: 503 }));
+    }
     return handleEveryAppRequest(request, env, ctx);
   }
   return handleAppRequest(request, env, ctx);
@@ -230,9 +242,10 @@ async function handleAppRequest(
   }
 
   if (pathname === "/api/ai-visibility/download") {
-    return import("@/server/features/ai-visibility/services/aiVisibilityExport").then(
-      ({ handleAiVisibilityDownload }) =>
-        handleAiVisibilityDownload(publicRequest),
+    return import(
+      "@/server/features/ai-visibility/services/aiVisibilityExport"
+    ).then(({ handleAiVisibilityDownload }) =>
+      handleAiVisibilityDownload(publicRequest),
     );
   }
 
@@ -273,7 +286,11 @@ async function handleAppRequest(
     );
   }
 
-  return appFetch(request);
+  return appFetch(
+    authMode === "everyapp" && "OPENSEO_HETZNER_GATEWAY" in env
+      ? publicRequest
+      : request,
+  );
 }
 
 // Export Workflow classes as named exports. SiteAuditWorkflow and the
@@ -301,8 +318,9 @@ export default {
     // So does a move from a self-hosted install: a tracker that arrived
     // before its keywords would run half a check.
     if (getAuthMode(env.AUTH_MODE) === "everyapp") {
-      const { EveryAppTransferReceiver } =
-        await import("@/server/features/every-app-transfer/EveryAppTransferReceiver");
+      const { EveryAppTransferReceiver } = await import(
+        "@/server/features/every-app-transfer/EveryAppTransferReceiver"
+      );
       if (await EveryAppTransferReceiver.isTransferRunning()) return;
     }
     if (controller.cron === MCP_OAUTH_PURGE_CRON) {
@@ -327,8 +345,9 @@ export default {
         // Daily cleanup of Google grants no project uses any more, as the
         // hosted privacy policy promises.
         try {
-          const { purgeUnusedGoogleData } =
-            await import("@/server/features/google/googleDataRetention");
+          const { purgeUnusedGoogleData } = await import(
+            "@/server/features/google/googleDataRetention"
+          );
           const purged = await withPgClient(() => purgeUnusedGoogleData());
           console.log("[retention] purged unused Google data", purged);
         } catch (err) {
@@ -337,8 +356,9 @@ export default {
 
         // Self-serve account deletions whose 14-day wait is over.
         try {
-          const { AccountDeletionService } =
-            await import("@/server/account-deletion/AccountDeletionService");
+          const { AccountDeletionService } = await import(
+            "@/server/account-deletion/AccountDeletionService"
+          );
           const result = await withPgClient(() =>
             AccountDeletionService.runDueDeletions(),
           );
@@ -369,14 +389,16 @@ export default {
     const checks = await Promise.allSettled([
       withPgClient(() => runScheduledRankChecks(env)),
       withPgClient(async () => {
-        const { runScheduledAiVisibility } =
-          await import("@/server/features/ai-visibility/services/scheduledAiVisibility");
+        const { runScheduledAiVisibility } = await import(
+          "@/server/features/ai-visibility/services/scheduledAiVisibility"
+        );
         await runScheduledAiVisibility();
       }),
       withPgClient(() => sendFirstAuditEmails()),
       withPgClient(async () => {
-        const { enqueueWeeklyReportWorkflow } =
-          await import("@/server/features/weekly-report/sendWeeklyReports");
+        const { enqueueWeeklyReportWorkflow } = await import(
+          "@/server/features/weekly-report/sendWeeklyReports"
+        );
         await enqueueWeeklyReportWorkflow(env);
       }),
     ]);

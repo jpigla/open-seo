@@ -5,6 +5,7 @@ import {
   integrationStatus,
   type OAuthClientIntegrationStatus,
 } from "@every-app/sdk/server";
+import { withHetznerGateway } from "@/server/everyapp/hetzner-gateway";
 import {
   gatewayCallFor,
   gatewayCallForUser,
@@ -48,7 +49,7 @@ type GatewayGoogleStatus = {
 };
 
 async function gatewayEnv(): Promise<object> {
-  return (await getWorkersEnv()) ?? {};
+  return withHetznerGateway((await getWorkersEnv()) ?? {});
 }
 
 function statusOf(

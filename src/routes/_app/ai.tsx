@@ -266,7 +266,16 @@ const EVERY_APP_SKILLS_COMMAND = "npx skills add every-app/open-seo";
  * install on their own.
  */
 function EveryAppAgentSetup() {
-  const gatewayUrl = useQuery(everyAppAccountQueryOptions()).data?.gatewayUrl;
+  const { data: account } = useQuery(everyAppAccountQueryOptions());
+  if (account?.mcpAvailable === false) {
+    return (
+      <Section
+        title="Connect your agent to Every App"
+        description="This Every App gateway does not expose an MCP connector."
+      />
+    );
+  }
+  const gatewayUrl = account?.gatewayUrl;
   return (
     <>
       <Section

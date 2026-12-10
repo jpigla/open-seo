@@ -38,6 +38,8 @@ if name == "podman":
         if sys.stdin.read() != "long test password\n":
             sys.exit(1)
         Path("bootstrapped").touch()
+    if args[0] == "exec" and args[-1] == "http://127.0.0.1:8080/_openseo/ready":
+        print(os.getenv("READY_HTTP", "204"))
     if args[0] == "exec" and args[-1] == "http://127.0.0.1:8090/":
         print(os.getenv("CRAWL_HTTP", "404"))
     if args[:2] == ["image", "exists"]:
@@ -61,7 +63,7 @@ if name == "curl" and os.getenv("FAIL_PROBES"):
 '''
 
 class OpenSeoServiceTest(unittest.TestCase):
-    def invoke(self, command="run", *, bootstrap=False, **overrides):
+    def invoke(self, command="run", *, bootstrap=False, everyapp=False, **overrides):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             calls = root / "calls"
@@ -73,6 +75,12 @@ class OpenSeoServiceTest(unittest.TestCase):
                 (root / tool).symlink_to(fake)
             env = dict(os.environ, PATH=f"{root}:{os.environ['PATH']}", CALLS=str(calls),
                        STORAGE_ACCESS_KEY="a" * 24, STORAGE_SECRET_KEY="b" * 64)
+            if everyapp:
+                (root / "config/everyapp").mkdir(parents=True)
+                for name in ("provider-token", "identity-public.pem"):
+                    (root / "config/everyapp" / name).write_text("test fixture only")
+                env.update(OPENSEO_DEPLOY_MODE="everyapp", GATEWAY_URL="https://portal.example.test",
+                           OPENSEO_APP_IP="10.89.55.2", OPENSEO_IMAGE="sha256:" + "a" * 64, HTTP="401")
             env.update(overrides)
             if bootstrap:
                 (root / "config").mkdir()
@@ -87,13 +95,34 @@ class OpenSeoServiceTest(unittest.TestCase):
         self.assertEqual(result.returncode, 71)
         published = [call for call in calls if "--publish" in call]
         self.assertEqual(len(published), 1)
-        self.assertEqual(published[0][published[0].index("--publish") + 1], "127.0.0.1:18444:80")
+        self.assertEqual(published[0][published[0].index("--publish") + 1], "127.0.0.1:18446:80")
         runs = [call for call in calls if call[:2] == ["podman", "run"]]
         self.assertEqual([call[call.index("--name") + 1].removeprefix("open-seo-hetzner-")
                           for call in runs], ["storage", "runtime", "init", "crawl", "web"])
         self.assertLess(calls.index(["podman", "wait", "open-seo-hetzner-init"]), calls.index(runs[-1]))
         self.assertNotIn("b" * 64, json.dumps(calls))
         self.assertIn(["systemd-notify", "--ready"], calls)
+
+    def test_everyapp_uses_pinned_app_image_and_separate_networks(self):
+        result, calls = self.invoke(everyapp=True)
+        self.assertEqual(result.returncode, 71, result.stderr)
+        self.assertIn(["systemd-notify", "--ready"], calls)
+        self.assertFalse(any("create-user" in call for call in calls))
+        self.assertIn(["podman", "image", "exists", "sha256:" + "a" * 64], calls)
+        pod = next(call for call in calls if call[:3] == ["podman", "pod", "create"])
+        self.assertIn("ard-app-openseo:ip=10.89.55.2", pod)
+        self.assertIn("ard-openseo-egress", pod)
+        self.assertTrue(any("OPENSEO_RUNTIME_LISTEN=127.0.0.1:8080" in call for call in calls))
+        self.assertTrue(any("RUSTFS_ADDRESS=127.0.0.1:9000" in call for call in calls))
+        crawler = next(call for call in calls if "node" in call and "open-seo-hetzner-crawl" in call)
+        self.assertIn("OPENSEO_CRAWL_LISTEN=127.0.0.1", crawler)
+        self.assertTrue(any(value.endswith("/crawl-secret:/crawl-secret:ro") for value in crawler))
+        self.assertFalse(any(value.endswith("/config:/config:ro") for value in crawler))
+
+    def test_everyapp_refuses_readiness_if_unauthenticated_app_returns_success(self):
+        result, calls = self.invoke(everyapp=True, HTTP="200")
+        self.assertIn("did not become ready through nginx", result.stderr)
+        self.assertNotIn(["systemd-notify", "--ready"], calls)
 
     def test_failed_migration_never_opens_web_or_signals_ready(self):
         result, calls = self.invoke(INIT_EXIT="1")

@@ -173,8 +173,13 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
-  const { CRAWL_GATEWAY_SECRET } = JSON.parse(
-    await readFile("/config/secrets.json", "utf8"),
+  const secretFile = process.env.OPENSEO_CRAWL_SECRET_FILE;
+  const secret = secretFile
+    ? (await readFile(secretFile, "utf8")).trim()
+    : JSON.parse(await readFile("/config/secrets.json", "utf8"))
+        .CRAWL_GATEWAY_SECRET;
+  createGateway(secret).listen(
+    8090,
+    process.env.OPENSEO_CRAWL_LISTEN ?? "0.0.0.0",
   );
-  createGateway(CRAWL_GATEWAY_SECRET).listen(8090, "0.0.0.0");
 }

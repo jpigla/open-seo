@@ -35,5 +35,6 @@ export const getEveryAppAccount = createServerFn({ method: "GET" })
     return {
       email: context.userEmail,
       gatewayUrl: await getEveryAppGatewayUrl(),
+      mcpAvailable: !(await getOptionalEnvValue("OPENSEO_HETZNER_GATEWAY")),
     };
   });

@@ -7,7 +7,7 @@ app=ghcr.io/every-app/open-seo-standalone@sha256:b24fa325a8b9328ddfba501345e5478
 storage=docker.io/rustfs/rustfs@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b
 web=docker.io/library/nginx@sha256:caf4e1e032a20f9c3c5e28fc7f25ffd768ad8677b4975c54193075997b3a97e3
 state=/srv/apps/open-seo/data
-port=18444
+port=18446
 
 cleanup() {
   local status=0 owner pod_id members service name container_id grace
@@ -59,6 +59,22 @@ if [[ ! ${STORAGE_ACCESS_KEY:-} =~ ^[a-zA-Z0-9]{16,64}$ ||
   exit 2
 fi
 [[ $(getconf PAGESIZE) == 4096 ]] || { echo 'celld requires a 4 KiB page size' >&2; exit 2; }
+mode=${OPENSEO_DEPLOY_MODE:-password}
+network=(--network slirp4netns:allow_host_loopback=false)
+if [[ "$mode" == everyapp ]]; then
+  if [[ ! ${OPENSEO_IMAGE:-} =~ ^([^[:space:]]+@)?sha256:[a-f0-9]{64}$ ||
+        ! ${OPENSEO_APP_IP:-} =~ ^[0-9]+(\.[0-9]+){3}$ ||
+        ! ${GATEWAY_URL:-} =~ ^https://[a-z0-9][a-z0-9.-]+$ ||
+        ! -s config/everyapp/provider-token || ! -s config/everyapp/identity-public.pem ]]; then
+    echo 'EveryApp requires OPENSEO_IMAGE by digest or image ID, OPENSEO_APP_IP, GATEWAY_URL and config/everyapp files.' >&2
+    exit 2
+  fi
+  app=$OPENSEO_IMAGE
+  network=(--network "ard-app-openseo:ip=$OPENSEO_APP_IP" --network ard-openseo-egress)
+elif [[ "$mode" != password ]]; then
+  echo "Unsupported deployment mode" >&2
+  exit 2
+fi
 # Pull out of band so normal restarts do not depend on registry availability.
 for image in "$app" "$storage" "$web"; do
   podman image exists "$image" || { echo "Missing local image: $image" >&2; exit 2; }
@@ -68,10 +84,20 @@ umask 077
 mkdir -p "$state"/{storage,runtime,config,web-config}
 export RUSTFS_ACCESS_KEY=$STORAGE_ACCESS_KEY RUSTFS_SECRET_KEY=$STORAGE_SECRET_KEY
 export AWS_ACCESS_KEY_ID=$STORAGE_ACCESS_KEY AWS_SECRET_ACCESS_KEY=$STORAGE_SECRET_KEY
-export AUTH_MODE=password BETTER_AUTH_URL="http://localhost:$port"
+export AUTH_MODE=$mode BETTER_AUTH_URL="http://localhost:$port"
+runtime_flags=()
+crawl_flags=(-v "$state/config/secrets.json:/config/secrets.json:ro")
+everyapp_settings=()
+if [[ "$mode" == everyapp ]]; then
+  export GATEWAY_URL BETTER_AUTH_URL="https://openseo.${GATEWAY_URL#https://}"
+  runtime_flags=(--env OPENSEO_RUNTIME_LISTEN=127.0.0.1:8080)
+  crawl_flags=(--env OPENSEO_CRAWL_LISTEN=127.0.0.1 --env OPENSEO_CRAWL_SECRET_FILE=/crawl-secret
+    -v "$state/config/crawl-secret:/crawl-secret:ro")
+  everyapp_settings=(--env GATEWAY_URL -v "$PWD/config/everyapp:/everyapp:ro,U")
+fi
 
 podman pod create --name "$pod" --label "$label=1" \
-  --network slirp4netns:allow_host_loopback=false --cpus=2 \
+  "${network[@]}" --cpus=2 \
   --add-host runtime:127.0.0.1 --add-host crawl-gateway:127.0.0.1 \
   --publish "127.0.0.1:$port:80" >/dev/null
 
@@ -83,6 +109,7 @@ s3=(--env AWS_ACCESS_KEY_ID --env AWS_SECRET_ACCESS_KEY --env AWS_REGION=us-east
 # Pass secret names rather than their values to Podman.
 podman run -d --name "$pod-storage" "${common[@]}" --memory=1g \
   --env RUSTFS_ACCESS_KEY --env RUSTFS_SECRET_KEY \
+  --env RUSTFS_ADDRESS=127.0.0.1:9000 --env RUSTFS_CONSOLE_ENABLE=false \
   -v "$state/storage:/data:U" "$storage" >/dev/null
 storage_healthy() {
   timeout -k 2 5 podman exec "$pod-storage" curl -fsS --max-time 2 http://127.0.0.1:9000/health >/dev/null 2>&1
@@ -96,20 +123,21 @@ for ((attempt=1; ; attempt++)); do
   sleep 2
 done
 
-podman run -d --name "$pod-runtime" "${common[@]}" "${s3[@]}" --memory=2g \
+podman run -d --name "$pod-runtime" "${common[@]}" "${s3[@]}" ${runtime_flags[@]+"${runtime_flags[@]}"} --memory=2g \
   --env CELLD_MAX_RSS_MB=1536 --env CELLD_MAX_RESIDENT_CELLS=64 \
   --env CELLD_V8_HEAP_LIMIT_MB=256 --env CELLD_MAX_REQUEST_BODY_BYTES=33554432 \
   --env RUST_LOG=warn,cell_console=info \
   -v "$state/runtime:/data:U" -v "$state/config:/config:ro,U" "$app" >/dev/null
 
+optional_settings=(OPENROUTER_MODEL CRAWLER_ACCESS_SECRET)
+if [[ "$mode" == password ]]; then
+  optional_settings+=(DATAFORSEO_API_KEY TREG_API_TOKEN CONTEXT_API_KEY OPENROUTER_API_KEY
+    OPENROUTER_BASE_URL GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET GOOGLE_MAPS_API_KEY)
+fi
 providers=()
-for key in DATAFORSEO_API_KEY TREG_API_TOKEN CONTEXT_API_KEY OPENROUTER_API_KEY \
-  OPENROUTER_BASE_URL OPENROUTER_MODEL GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET \
-  GOOGLE_MAPS_API_KEY CRAWLER_ACCESS_SECRET; do
-  providers+=(--env "$key")
-done
+for key in "${optional_settings[@]}"; do providers+=(--env "$key"); done
 podman run -d --name "$pod-init" "${common[@]}" "${s3[@]}" "${providers[@]}" --memory=768m \
-  --env AUTH_MODE --env BETTER_AUTH_URL \
+  --env AUTH_MODE --env BETTER_AUTH_URL ${everyapp_settings[@]+"${everyapp_settings[@]}"} \
   -v "$state/config:/config:U" -v "$state/web-config:/web-config:U" \
   "$app" sh /opt/standalone/init.sh >/dev/null
 if ! init_status=$(timeout -k 5 360 podman wait "$pod-init") || [[ "$init_status" != 0 ]]; then
@@ -131,29 +159,38 @@ signup_status() {
     }).catch((error) => { console.error(error.message); process.exitCode = 1; });
   '
 }
-case "$(signup_status)" in
-  open)
-    if [[ -z ${OPENSEO_BOOTSTRAP_EMAIL:-} || ! -s config/bootstrap-password ]]; then
-      echo 'Set OPENSEO_BOOTSTRAP_EMAIL and config/bootstrap-password before first start.' >&2
-      exit 1
-    fi
-    timeout -k 5 30 podman exec -i "$pod-runtime" node /opt/standalone/admin.mjs \
-      create-user "$OPENSEO_BOOTSTRAP_EMAIL" 'OpenSEO Admin' < config/bootstrap-password
-    [[ $(signup_status) == closed ]] || { echo 'First-account registration is still open' >&2; exit 1; }
-    ;;
-  closed) ;;
-  *) echo 'Could not verify first-account status; not starting nginx.' >&2; exit 1 ;;
-esac
+if [[ "$mode" == password ]]; then
+  case "$(signup_status)" in
+    open)
+      if [[ -z ${OPENSEO_BOOTSTRAP_EMAIL:-} || ! -s config/bootstrap-password ]]; then
+        echo 'Set OPENSEO_BOOTSTRAP_EMAIL and config/bootstrap-password before first start.' >&2
+        exit 1
+      fi
+      timeout -k 5 30 podman exec -i "$pod-runtime" node /opt/standalone/admin.mjs \
+        create-user "$OPENSEO_BOOTSTRAP_EMAIL" 'OpenSEO Admin' < config/bootstrap-password
+      [[ $(signup_status) == closed ]] || { echo 'First-account registration is still open' >&2; exit 1; }
+      ;;
+    closed) ;;
+    *) echo 'Could not verify first-account status; not starting nginx.' >&2; exit 1 ;;
+  esac
+fi
 
-podman run -d --name "$pod-crawl" "${common[@]}" --memory=384m \
-  -v "$state/config:/config:ro" "$app" node /opt/standalone/crawl-gateway.mjs >/dev/null
+podman run -d --name "$pod-crawl" "${common[@]}" "${crawl_flags[@]}" --memory=384m \
+  "$app" node /opt/standalone/crawl-gateway.mjs >/dev/null
 podman run -d --name "$pod-web" "${common[@]}" --memory=256m \
   -v "$state/web-config:/etc/nginx/conf.d:ro" "$web" >/dev/null
 
 healthy() {
   local code
   code=$(curl -sS --noproxy '*' --max-time 5 -o /dev/null -w '%{http_code}' \
-    "http://localhost:$port/api/health") && [[ "$code" == 200 ]] || return 1
+    "http://localhost:$port/api/health") || return 1
+  if [[ "$mode" == everyapp ]]; then
+    [[ "$code" == 401 ]] || return 1
+    code=$(timeout -k 2 5 podman exec "$pod-runtime" curl -sS --max-time 2 -o /dev/null -w '%{http_code}' \
+      http://127.0.0.1:8080/_openseo/ready) && [[ "$code" == 204 ]] || return 1
+  else
+    [[ "$code" == 200 ]] || return 1
+  fi
   storage_healthy || return 1
   # The private crawl gateway intentionally answers 404 without a secret.
   # Probe liveness without invoking any outbound crawl.

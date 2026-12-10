@@ -4,6 +4,7 @@ import {
   integrationFetch,
   integrationStatus,
 } from "@every-app/sdk/server";
+import { withHetznerGateway } from "@/server/everyapp/hetzner-gateway";
 import { isEveryAppAuthMode } from "@/lib/auth-mode";
 import { AppError } from "@/server/lib/errors";
 import { createTregDataforseoFetch } from "@/server/lib/dataforseo/treg";
@@ -30,7 +31,7 @@ async function isBehindEveryAppGateway(): Promise<boolean> {
 }
 
 async function gatewayEnv(): Promise<object> {
-  return (await getWorkersEnv()) ?? {};
+  return withHetznerGateway((await getWorkersEnv()) ?? {});
 }
 
 function withHeader(name: string, value: string): typeof fetch {

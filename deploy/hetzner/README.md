@@ -6,44 +6,88 @@ systemd-Benutzerdienst. Es verwendet celld, RustFS, den Crawl-Gateway und Nginx
 aus dem Upstream-Stack. Es benötigt weder Cloudflare noch die Portal-Datenbank.
 Profil und Port sind absichtlich **nur für privaten Zugriff** vorbereitet.
 
-## EveryApp ist kein austauschbarer Reverse Proxy
+## EveryApp-Profil mit gemeinsamem Login und Providern
 
-Der Hetzner-Port der Toolbox prüft Portal-Freigaben und signiert für registrierte
-Apps eine kurzlebige RS256-Identität. Er gibt jedoch keine App-Cookies weiter und
-akzeptiert keine Upgrades. Standalone braucht Better-Auth-Cookies, eigene
-OAuth-Callbacks und für SAM WebSockets. Die Registrierung als HTTP-Upstream
-ersetzt diese Verträge nicht. Den Dienst daher nicht in `apps.json` eintragen
-und keine Gateway-Identität aus Browser-Headern übernehmen.
+Das EveryApp-Profil setzt den ergänzenden Hetzner-Gateway-PR im EveryApp-Fork
+voraus. Der Launcher und OpenSEO verwenden dieselbe authentik-Anmeldung. Die
+Gateway-Cookies bleiben hostgebunden, und OpenSEO legt weder ein Passwortkonto
+noch eine Browser-Sitzung an. Der Gateway prüft Portalmitgliedschaft und
+App-Freigabe und stellt pro Anfrage eine kurzlebige RS256-Identität für
+`ard` / `every-ard-openseo` aus. Eine freigegebene Mitgliedschaft in der
+Portalgruppe `openseo-admin` ergibt die OpenSEO-Rolle `admin`. Alle anderen
+freigegebenen Mitglieder sind `member`. Der OpenSEO-SDK prüft Signatur,
+Issuer, Audience und Organisation, bevor OpenSEO routet. OpenSEO prüft
+Projekt- und Sitzungsrechte weiterhin selbst.
 
-Auch `AUTH_MODE=everyapp` ist hier kein Umschalter. Das Standalone-Image akzeptiert
-nur `password` oder `local_noauth`. Der EveryApp-Build verlangt zusätzlich zum
-Identitätsvertrag unter anderem Worker-Bindings für Provider und Audit, die
-lokale Gateway-Variante bietet diese nicht.
+Für DataForSEO oder treg, Context.dev und OpenRouter verwendet der SDK
+seinen normalen Binding-Vertrag über einen expliziten HTTPS-Adapter.
+Das Gateway hält die Provider-Keys. OpenSEO hat nur ein zufälliges,
+appgebundenes Transport-Token. Interaktive Provider-Anfragen tragen zusätzlich
+das signierte Benutzer-JWT und werden erneut auf die aktuelle App-Freigabe
+geprüft. App-Hintergrundarbeit darf keinen Benutzer wählen. Bestehende
+organisationseigene Zeitpläne enden daher nicht automatisch mit dem
+Rechteentzug eines einzelnen Mitglieds.
 
-Für eine spätere Freigabe gibt es zwei verschiedene Ziele:
+### Vorbereitung für eine spätere Abnahme
 
-- **Launcher-Verweis mit getrennten Konten**. Die Toolbox braucht einen eigenen
-  Link-Typ ohne Proxying. OpenSEO behält App-Konten und wird erst nach gesicherter
-  Ersteinrichtung separat per HTTPS geroutet. Dafür vorab Zugriff am Rand,
-  öffentliche Origin, Cookies, OAuth-Callbacks, WebSockets und Ratenlimits
-  festlegen. Toolbox-Rechteentzug beendet keine OpenSEO-Sitzung.
-- **EveryApp-SSO und gemeinsame Provider**. Separaten App-/Gateway-Port
-  spezifizieren. Er muss Organisation, Rollen, Sperrung, Provider und
-  Hintergrundjobs abbilden. Den JWT-Vertrag und jede fehlende Fähigkeit erst
-  nachweisen, bevor Passwortanmeldung oder App-Schutz entfallen.
+1. Das Standalone-Image aus dem geprüften Fork mit
+   `deploy/standalone/Dockerfile` für Linux/amd64 und
+   `--build-arg OPENSEO_BUILD_AUTH_MODE=everyapp` bauen. Das ursprüngliche
+   gepinnte Release-Image kann den neuen Modus nicht starten. Im Env-File
+   `OPENSEO_DEPLOY_MODE=everyapp`, den unveränderlichen Digest oder die
+   lokale Image-ID in `OPENSEO_IMAGE`, `GATEWAY_URL=https://<Portalhost>`
+   und die private Pod-IP in `OPENSEO_APP_IP` setzen. Keine Provider-Keys
+   in der App-Env-Datei hinterlegen. Ein lokales Passwort-Bootstrap entfällt.
+2. Mit dem Dienstkonto ein isoliertes internes Podman-Netz
+   `ard-app-openseo` mit kollisionsfreiem Subnetz und ein separates
+   Egress-Netz `ard-openseo-egress` vorsehen. Der Gateway gehört nur in
+   das interne App-Netz. Seine App-Registry bekommt den festen Nginx-Origin
+   `http://<OPENSEO_APP_IP>:80`. Runtime, RustFS und Crawl-Gateway
+   binden innerhalb des Pods ausschließlich an Loopback.
+   Einziger Host-Port bleibt `127.0.0.1:18446`.
+3. Unter `config/everyapp/` nur den **öffentlichen** Gateway-Schlüssel als
+   `identity-public.pem` und das appgebundene Transport-Token als
+   `provider-token` ablegen. Ein zufälliger Wert aus `openssl rand -hex 32`.
+   Die separate Gateway-Datei erhält denselben Wert in `token` und die
+   echten Provider-Keys. Die Init-Phase liest beide App-Dateien mit
+   rootless Unter-UIDs. Für Rotation die Eigentümer im Podman-Namespace
+   prüfen. Backups der Worker-Konfiguration enthalten das Transport-Token.
+4. App-Subdomain und exakten OIDC-Callback am Portal einrichten. Traefik
+   routet die App-Subdomain an den **Gateway**, nicht an Nginx. Den
+   ausgehenden HTTPS-Aufruf des Pods an den Portalhost und das Zertifikat
+   prüfen. Gateway und Proxy dürfen Authorization weder protokollieren
+   noch in Fehlermeldungen ausgeben.
+5. Mit Testkonten prüfen, dass das Portal-Login ohne OpenSEO-Passwort
+   weiterverwendet wird, ein Konto ohne Freigabe und falsche Audience
+   abgewiesen werden, POST-Origin und App-Cookies geschützt bleiben und
+   SAM nach Rechteentzug keine neue Socket-Verbindung erhält. Ein
+   bestehender Socket wird spätestens nach 110 Sekunden getrennt.
+   DataForSEO/treg und OpenRouter mit Testbudget prüfen. Unauthentifiziert
+   muss Nginx auf `/api/health` HTTP 401 liefern, der private DB-Probe
+   `/_openseo/ready` ist nur innerhalb des Pods erreichbar.
+
+Google Search Console/GA4 mit personenbezogenen OAuth-Verbindungen,
+Google-Maps-Kacheln im Local-SEO-Modul, Gateway-MCP
+und der Cloudflare-Transferpfad sind **nicht** Teil des Hetzner-Profils. Der
+Hetzner-Gateway portiert diese optionalen Verträge nicht. OpenSEO fällt nicht
+auf ungeprüfte Benutzer-Header, lokale Google-Keys oder einen externen
+Google-Tokenpuffer zurück.
 
 Quellen: [Standalone](../standalone/compose.yaml),
 [EveryApp-Integration](../../docs/maintainers/every-app.md),
 [Podman-Pod](https://docs.podman.io/en/v4.9.3/markdown/podman-pod-create.1.html).
 
-## Spätere private Erstinbetriebnahme
+## Separates Passwortprofil für privaten Einzelbetrieb
 
-Erst ausführen, wenn die Installation beauftragt ist. Als Dienstkonto prüfen:
+Nur für den Einzelbetrieb ohne EveryApp und erst ausführen, wenn die
+Installation beauftragt ist. Die allgemeinen Schritte für Rootless Podman,
+systemd und die Datenverzeichnisse gelten für beide Profile. Als
+Dienstkonto prüfen:
 
 - x86-64, 4-KiB-Speicherseiten, rootless Podman mit cgroups v2 und
   slirp4netns. Den Benutzerdienst für automatischen Betrieb nur bei aktiviertem
   Linger und nach erfolgreicher Abnahme einschalten.
-- `127.0.0.1:18444` muss frei sein. Die Anwendungscontainer nutzen gemeinsam einen
+- `127.0.0.1:18446` muss frei sein. Die Anwendungscontainer nutzen gemeinsam einen
   privaten Pod-Netznamespace ohne Verbindung zu Toolbox-App-Netzen. Nur Nginx
   erhält ein Portmapping. Loopback schützt nicht vor anderen lokalen Benutzern.
 - Upstream benötigt mindestens 4 GiB verfügbaren RAM. Vor Start unter laufender
@@ -76,7 +120,7 @@ Die drei im Skript festgeschriebenen Images vorab als Dienstkonto per
 systemd-analyze --user verify ~/.config/systemd/user/open-seo.service
 systemctl --user daemon-reload
 systemctl --user start open-seo.service
-curl -fsS http://localhost:18444/api/health
+curl -fsS http://localhost:18446/api/health
 journalctl --user -u open-seo.service -n 100 --no-pager
 ```
 
@@ -89,9 +133,9 @@ maximal drei Startversuchen in 30 Minuten. Container-Logs stehen über
 Entfernen der Container über das Journal (zum Beispiel
 `journalctl --user CONTAINER_NAME=open-seo-hetzner-init`) zur Verfügung.
 
-Für die erste Anmeldung einen SSH-Tunnel verwenden, der lokal auf Port 18444
-bindet (`ssh -N -L 127.0.0.1:18444:127.0.0.1:18444 …`), und
-`http://localhost:18444` öffnen. Browser-Anmeldung, geschlossene öffentliche
+Für die erste Anmeldung einen SSH-Tunnel verwenden, der lokal auf Port 18446
+bindet (`ssh -N -L 127.0.0.1:18446:127.0.0.1:18446 …`), und
+`http://localhost:18446` öffnen. Browser-Anmeldung, geschlossene öffentliche
 Registrierung, eine Einladung und einen Dienstneustart mit unverändertem
 Zustand prüfen. Unter Last einen erlaubten
 externen Probe-Crawl sowie die tatsächlich benötigten Provider-Funktionen

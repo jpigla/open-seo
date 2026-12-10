@@ -1,4 +1,5 @@
 import { ConfigurationError, createGatewayFetch } from "@every-app/sdk/server";
+import { withHetznerGateway } from "@/server/everyapp/hetzner-gateway";
 import {
   createOpenRouter,
   type LanguageModelV3,
@@ -27,7 +28,7 @@ function isBehindEveryAppGateway(env: object): boolean {
 /** The gateway's AI proxy fetch (whose call it is: gateway-attribution.ts). */
 function gatewayOpenRouterFetch(env: object): typeof fetch {
   return createGatewayFetch({
-    env,
+    env: withHetznerGateway(env),
     for: gatewayCallFor(),
   });
 }
