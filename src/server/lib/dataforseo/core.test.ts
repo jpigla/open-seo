@@ -53,8 +53,8 @@ describe("DataForSEO transport", () => {
   });
 
   it.each([
-    ["app_monthly_cap_exceeded", "USAGE_EXCEEDED"],
-    ["app_usage_reconciliation_required", "USAGE_EXCEEDED"],
+    ["app_monthly_cap_exceeded", "RATE_LIMITED"],
+    ["app_usage_reconciliation_required", "RATE_LIMITED"],
     ["rate_limited", "RATE_LIMITED"],
   ])(
     "classifies gateway refusal %s without retrying",
@@ -71,7 +71,11 @@ describe("DataForSEO transport", () => {
       vi.stubGlobal("fetch", fetchMock);
       await expect(
         dataforseoPost("/v3/backlinks/summary/live", []),
-      ).rejects.toMatchObject({ code, message: "Gateway budget refusal" });
+      ).rejects.toMatchObject({
+        code,
+        message: "Gateway budget refusal",
+        details: { gatewayError: gatewayCode },
+      });
       expect(fetchMock).toHaveBeenCalledOnce();
     },
   );

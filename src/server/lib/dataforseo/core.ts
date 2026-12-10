@@ -78,11 +78,9 @@ async function gatewayRefusalError(response: Response) {
   };
   if (
     refusal.code === "app_monthly_cap_exceeded" ||
-    refusal.code === "app_usage_reconciliation_required"
+    refusal.code === "app_usage_reconciliation_required" ||
+    refusal.code === "rate_limited"
   ) {
-    return new AppError("USAGE_EXCEEDED", refusal.message, details);
-  }
-  if (refusal.code === "rate_limited") {
     return new AppError("RATE_LIMITED", refusal.message, details);
   }
   if (refusal.code === "integration_not_configured") {
